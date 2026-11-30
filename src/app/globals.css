@@ -1,0 +1,8 @@
+:root { color-scheme: light; font-family: Arial, Helvetica, sans-serif; background: #f7f9f8; color: #20342b; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; align-items: center; }
+main { width: min(100% - 3rem, 42rem); margin: 4rem auto; border-top: 4px solid #315d47; padding-top: 2rem; }
+h1 { font-size: clamp(3rem, 12vw, 5rem); line-height: 1.05; margin: 1rem 0 1.5rem; letter-spacing: -0.04em; }
+p { max-width: 36rem; font-size: 1.125rem; line-height: 1.65; margin: 0 0 1.25rem; }
+.eyebrow { font-size: 0.875rem; letter-spacing: 0.08em; text-transform: uppercase; }
+.status { color: #53665b; margin-top: 2rem; font-size: 1rem; }
