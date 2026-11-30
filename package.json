@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24 <25", "npm": ">=11 <12" },
+  "engines": {
+    "node": ">=24 <25",
+    "npm": ">=11 <12"
+  },
   "packageManager": "npm@11.20.0",
   "scripts": {
     "dev": "next dev --port 3000",
@@ -13,10 +16,16 @@
     "typecheck": "next typegen && tsc --noEmit",
     "env:init": "node scripts/init-env.mjs",
     "test:storage": "node --conditions=react-server --test tests/storage.test.ts",
+    "test:time": "node --conditions=react-server --test tests/time.test.ts",
+    "test:sql-readiness": "node --test tests/sql-readiness.test.ts",
+    "test:model": "node scripts/test-model.mjs",
+    "db:migrate": "node --conditions=react-server --env-file-if-exists=.env scripts/migrate.ts",
     "check:db": "node --conditions=react-server --env-file-if-exists=.env scripts/check-db.ts",
     "check:storage": "node --conditions=react-server --env-file-if-exists=.env scripts/check-storage.ts"
   },
   "dependencies": {
+    "@js-temporal/polyfill": "0.5.1",
+    "drizzle-orm": "0.45.4",
     "next": "16.4.6",
     "pg": "8.23.1",
     "react": "19.3.1",

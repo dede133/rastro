@@ -6,13 +6,15 @@ ubicaciones públicas aproximadas, manteniendo la posición precisa en privado.
 ## Funcionalidades actuales
 
 - Base de aplicación y comprobación de disponibilidad de PostgreSQL/PostGIS y almacenamiento privado.
+- Modelo interno de pérdidas con posiciones privadas, cuadrícula pública, momentos inciertos y control de revisiones.
 
 No incluye hallazgos, avistamientos, fotos, mensajes ni sugerencias automáticas.
-La edición y el cierre todavía no tienen interfaz pública.
+Este estado no tiene autenticación, formulario, consulta pública de pérdidas,
+mapas ni cuotas. El modelo solo se usa internamente y en pruebas.
 
 ## Tecnologías y requisitos
 
-Next.js 16.4.6, React 19.3.1, TypeScript y PostgreSQL 18/PostGIS 3.7. Dependencias fijadas en el lockfile e imágenes Docker por digest.
+Next.js 16.4.6, React 19.3.1, TypeScript y PostgreSQL 18/PostGIS 3.7, Drizzle 0.45.4 y Temporal polyfill 0.5.1. Dependencias fijadas en el lockfile e imágenes Docker por digest.
 
 Node **24.22.3**, npm **11.20.0**, Docker con contenedores Linux y Compose ≥2.32
 para Watch. Comprueba `node --version` y `npm --version`; `.node-version` no instala Node.
@@ -25,6 +27,7 @@ Desde la raíz:
 npm ci
 npm run env:init
 docker compose up -d --build --wait
+docker compose exec app npm run db:migrate
 docker compose exec app npm run check:db
 docker compose exec app npm run check:storage
 ```
@@ -55,6 +58,7 @@ HTTPS, orígenes y configuración de cookies; no se presenta como despliegue lis
 
 `docker compose up --watch` sincroniza el código y reconstruye dependencias cuando
 cambian. `docker compose down` conserva los volúmenes; `--volumes` borra sus datos.
+Las migraciones se ejecutan explícitamente y sus archivos aplicados no deben editarse.
 
 Para desarrollar con Node local, detén `app`, arranca `db` y usa `npm run dev`.
 Para compilar y arrancar la aplicación compilada usa `npm run build` y `npm start`.
@@ -63,9 +67,16 @@ Para compilar y arrancar la aplicación compilada usa `npm run build` y `npm sta
 
 ```powershell
 npm run test:storage
+npm run test:time
+npm run test:sql-readiness
+npm run test:model
 npm run lint
 npm run typecheck
 npm run build
 ```
 
-Ejecuta solo los comandos presentes en esta versión del proyecto.
+`test:model` requiere Docker con contenedores Linux. Crea una base aislada
+con credenciales sintéticas y comprueba migraciones, integridad, privacidad,
+concurrencia y persistencia; limpia únicamente sus recursos temporales.
+
+Decisiones técnicas en [arquitectura](docs/arquitectura.md).

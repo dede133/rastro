@@ -1,0 +1,88 @@
+import { spawnSync } from 'node:child_process';
+import { randomBytes, createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { waitForSql } from './lib/sql-readiness.ts';
+
+const root = path.resolve(import.meta.dirname, '..');
+if (process.argv.length > 2) throw new Error('Uso: npm run test:model');
+const project = 'rastro-ras002-test-' + randomBytes(6).toString('hex');
+const password = randomBytes(32).toString('hex');
+const env = {...process.env, RAS002_TEST_PASSWORD:password, RAS002_TEST_PROJECT:project};
+const args = ['compose','-f','compose.ras002-test.yaml','-p',project];
+function run(command, parameters, overrides = {}) {
+  const result = spawnSync(command,parameters,{cwd:root,env:{...env,...overrides},encoding:'utf8',windowsHide:true,timeout:240000,maxBuffer:8*1024*1024});
+  if (result.error || result.status !== 0) throw new Error(`${command} falló (${result.status}).\n${result.stdout}\n${result.stderr}`,{cause:result.error});
+  return result.stdout.trim();
+}
+const compose = (...parameters) => run('docker',[...args,...parameters]);
+async function envHash() {
+  try { return createHash('sha256').update(await readFile(path.join(root,'.env'))).digest('hex'); }
+  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+}
+const beforeEnv = await envHash();
+const originalContainers = run('docker',['ps','-aq']).split(/\s+/).filter(Boolean);
+const originalVolumes = run('docker',['volume','ls','-q']).split(/\s+/).filter(Boolean);
+function containerIdentities() {
+  if (!originalContainers.length) return [];
+  return run('docker',['inspect','--format','{{.Id}} {{.Name}} {{json .Mounts}}',...originalContainers]).split('\n').map(line => {
+    const [,id,name,mounts] = line.match(/^(\S+) (\S+) (.*)$/);
+    return {id,name,mounts:JSON.parse(mounts).sort((a,b) => a.Destination.localeCompare(b.Destination))};
+  });
+}
+function volumeIdentities() {
+  return originalVolumes.length ? run('docker',['volume','inspect','--format','{{.Name}} {{.CreatedAt}} {{json .Labels}}',...originalVolumes]) : '';
+}
+const identities = containerIdentities(), volumes = volumeIdentities();
+assert.equal(run('docker',['ps','-aq','--filter',`label=com.docker.compose.project=${project}`]),'');
+assert.equal(run('docker',['volume','ls','-q','--filter',`label=com.docker.compose.project=${project}`]),'');
+console.log(`Proyecto aislado: ${project}`);
+let created = false;
+let phase = 'arranque Docker';
+try {
+  created = true;
+  console.log('Arrancando PostgreSQL/PostGIS aislado...');
+  compose('up','-d','--wait','--wait-timeout','90');
+  const container = compose('ps','-q','db');
+  assert.equal(run('docker',['inspect','--format','{{ index .Config.Labels "com.docker.compose.project" }}',container]),project);
+  const mount = JSON.parse(run('docker',['inspect','--format','{{json .Mounts}}',container]));
+  assert.equal(mount.length,1); assert.equal(mount[0].Name,project+'_postgres_data');
+  const databaseEnv = () => ({PGHOST:'127.0.0.1',PGPORT:compose('port','db','5432').split(':').at(-1),
+    PGUSER:'rastro_test',PGDATABASE:'rastro_ras002_test',POSTGRES_PASSWORD:password});
+  const ready = async () => {
+    phase = 'disponibilidad SQL de la base aislada';
+    const target = databaseEnv();
+    const result = await waitForSql({host:target.PGHOST,port:Number(target.PGPORT),user:target.PGUSER,database:target.PGDATABASE,password});
+    console.log(`SQL disponible: ${result.database}; intentos: ${result.attempts}.`);
+  };
+  await ready();
+  phase = 'pruebas de integración (cada subprueba identifica migración o dominio)';
+  console.log(run(process.execPath,['--conditions=react-server','--test','tests/model.integration.test.ts'],databaseEnv()));
+  const snapshot = () => run(process.execPath,['--conditions=react-server','tests/model.snapshot.ts'],databaseEnv());
+  phase = 'migración repetida y captura de persistencia';
+  const before = snapshot();
+  console.log('Recreando únicamente los contenedores de prueba y conservando su volumen...');
+  phase = 'recreación Docker aislada';
+  compose('down'); compose('up','-d','--wait','--wait-timeout','90');
+  await ready();
+  phase = 'migración repetida y comparación de persistencia';
+  assert.equal(snapshot(),before);
+  console.log('Persistencia: contenido de las tablas comprobadas idéntico tras recreación y migración repetida.');
+} catch (error) {
+  throw new Error(`Modelo: fallo en ${phase}. ${error.message}`);
+} finally {
+  if (created) {
+    // Volver a comprobar identidad antes de permitir la limpieza destructiva del proyecto efímero.
+    const names = run('docker',['volume','ls','-q','--filter',`label=com.docker.compose.project=${project}`]).split(/\s+/).filter(Boolean);
+    for (const name of names) assert.equal(name,project+'_postgres_data');
+    compose('down','--volumes');
+    assert.equal(run('docker',['volume','ls','-q','--filter',`label=com.docker.compose.project=${project}`]),'');
+    assert.equal(run('docker',['ps','-aq','--filter',`label=com.docker.compose.project=${project}`]),'');
+    assert.equal(run('docker',['network','ls','-q','--filter',`label=com.docker.compose.project=${project}`]),'');
+  }
+  assert.equal(await envHash(),beforeEnv);
+  assert.deepEqual(containerIdentities(),identities);
+  assert.equal(volumeIdentities(),volumes);
+  console.log('Limpieza aislada comprobada; .env, contenedores y volúmenes preexistentes conservados.');
+}

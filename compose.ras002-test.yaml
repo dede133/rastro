@@ -1,0 +1,19 @@
+# Solo scripts/test-model.mjs: contraseña y proyecto nuevos en cada ejecución.
+services:
+  db:
+    image: postgis/postgis:18-3.7@sha256:7e7edf180d2990c9226fa098f59507317c669d1356620ab06f488c362e87ceff
+    environment:
+      POSTGRES_USER: rastro_test
+      POSTGRES_DB: rastro_ras002_test
+      POSTGRES_PASSWORD: ${RAS002_TEST_PASSWORD:?Usar npm run test:model}
+    ports:
+      - "127.0.0.1::5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "rastro_test", "-d", "rastro_ras002_test"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+volumes:
+  postgres_data:

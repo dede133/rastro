@@ -10,8 +10,8 @@
 !src/**
 !scripts/
 !scripts/**
-!tests/
-!tests/**
+!migrations/
+!migrations/**
 !tests/
 !tests/**
 **/.env*
