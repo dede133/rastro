@@ -6,3 +6,12 @@ h1 { font-size: clamp(3rem, 12vw, 5rem); line-height: 1.05; margin: 1rem 0 1.5re
 p { max-width: 36rem; font-size: 1.125rem; line-height: 1.65; margin: 0 0 1.25rem; }
 .eyebrow { font-size: 0.875rem; letter-spacing: 0.08em; text-transform: uppercase; }
 .status { color: #53665b; margin-top: 2rem; font-size: 1rem; }
+.session { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid #c2cec7; }
+.session h2 { margin: 0 0 0.75rem; font-size: 1.5rem; }
+.session p { font-size: 1rem; overflow-wrap: anywhere; }
+button { font: inherit; font-weight: 600; padding: 0.75rem 1.25rem; min-height: 44px; border: 1px solid #315d47; border-radius: 8px; background: #315d47; color: #fff; cursor: pointer; }
+button:hover:not(:disabled) { background: #234734; }
+button:disabled { background: #dfe7e2; color: #405b4b; border-color: #c2cec7; cursor: not-allowed; }
+button:focus-visible { outline: 3px solid #20342b; outline-offset: 4px; }
+button.secondary { margin-left: 0.75rem; background: transparent; color: #234734; }
+.session-error { color: #922e28; }

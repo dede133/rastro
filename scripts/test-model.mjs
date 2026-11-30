@@ -6,11 +6,13 @@ import path from 'node:path';
 import { waitForSql } from './lib/sql-readiness.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
-if (process.argv.length > 2) throw new Error('Uso: npm run test:model');
-const project = 'rastro-ras002-test-' + randomBytes(6).toString('hex');
+const authMode = process.argv[2] === '--auth';
+if (process.argv.length > 3 || (process.argv[2] && !authMode)) throw new Error('Uso: test-model.mjs [--auth]');
+const task = authMode ? 'Autenticación' : 'Modelo';
+const project = (authMode ? 'rastro-ras003-test-' : 'rastro-ras002-test-') + randomBytes(6).toString('hex');
 const password = randomBytes(32).toString('hex');
-const env = {...process.env, RAS002_TEST_PASSWORD:password, RAS002_TEST_PROJECT:project};
-const args = ['compose','-f','compose.ras002-test.yaml','-p',project];
+const env = {...process.env, RAS002_TEST_PASSWORD:password, RAS002_TEST_PROJECT:project,RAS003_TEST_SECRET:randomBytes(32).toString('base64url')};
+const args = ['compose','-f',authMode ? 'compose.ras003-test.yaml' : 'compose.ras002-test.yaml','-p',project];
 function run(command, parameters, overrides = {}) {
   const result = spawnSync(command,parameters,{cwd:root,env:{...env,...overrides},encoding:'utf8',windowsHide:true,timeout:240000,maxBuffer:8*1024*1024});
   if (result.error || result.status !== 0) throw new Error(`${command} falló (${result.status}).\n${result.stdout}\n${result.stderr}`,{cause:result.error});
@@ -49,7 +51,8 @@ try {
   const mount = JSON.parse(run('docker',['inspect','--format','{{json .Mounts}}',container]));
   assert.equal(mount.length,1); assert.equal(mount[0].Name,project+'_postgres_data');
   const databaseEnv = () => ({PGHOST:'127.0.0.1',PGPORT:compose('port','db','5432').split(':').at(-1),
-    PGUSER:'rastro_test',PGDATABASE:'rastro_ras002_test',POSTGRES_PASSWORD:password});
+    PGUSER:'rastro_test',PGDATABASE:'rastro_ras002_test',POSTGRES_PASSWORD:password,
+    ...(authMode ? {RAS003_HTTP_URL:`http://${compose('port','app','3000')}`} : {})});
   const ready = async () => {
     phase = 'disponibilidad SQL de la base aislada';
     const target = databaseEnv();
@@ -58,7 +61,7 @@ try {
   };
   await ready();
   phase = 'pruebas de integración (cada subprueba identifica migración o dominio)';
-  console.log(run(process.execPath,['--conditions=react-server','--test','tests/model.integration.test.ts'],databaseEnv()));
+  console.log(run(process.execPath,['--conditions=react-server','--test',authMode ? 'tests/auth.integration.test.ts' : 'tests/model.integration.test.ts'],databaseEnv()));
   const snapshot = () => run(process.execPath,['--conditions=react-server','tests/model.snapshot.ts'],databaseEnv());
   phase = 'migración repetida y captura de persistencia';
   const before = snapshot();
@@ -70,13 +73,13 @@ try {
   assert.equal(snapshot(),before);
   console.log('Persistencia: contenido de las tablas comprobadas idéntico tras recreación y migración repetida.');
 } catch (error) {
-  throw new Error(`Modelo: fallo en ${phase}. ${error.message}`);
+  throw new Error(`${task}: fallo en ${phase}. ${error.message}`);
 } finally {
   if (created) {
     // Volver a comprobar identidad antes de permitir la limpieza destructiva del proyecto efímero.
     const names = run('docker',['volume','ls','-q','--filter',`label=com.docker.compose.project=${project}`]).split(/\s+/).filter(Boolean);
-    for (const name of names) assert.equal(name,project+'_postgres_data');
-    compose('down','--volumes');
+    for (const name of names) assert([project+'_postgres_data',...(authMode ? [project+'_private_images'] : [])].includes(name));
+    compose('down','--volumes',...(authMode ? ['--rmi','local'] : []));
     assert.equal(run('docker',['volume','ls','-q','--filter',`label=com.docker.compose.project=${project}`]),'');
     assert.equal(run('docker',['ps','-aq','--filter',`label=com.docker.compose.project=${project}`]),'');
     assert.equal(run('docker',['network','ls','-q','--filter',`label=com.docker.compose.project=${project}`]),'');

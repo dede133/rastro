@@ -18,13 +18,18 @@
     "test:storage": "node --conditions=react-server --test tests/storage.test.ts",
     "test:time": "node --conditions=react-server --test tests/time.test.ts",
     "test:sql-readiness": "node --test tests/sql-readiness.test.ts",
+    "test:env": "node --test tests/init-env.test.mjs",
+    "test:auth-signout": "node --conditions=react-server --test tests/auth-signout.test.ts",
+    "test:auth": "node scripts/test-model.mjs --auth",
     "test:model": "node scripts/test-model.mjs",
     "db:migrate": "node --conditions=react-server --env-file-if-exists=.env scripts/migrate.ts",
     "check:db": "node --conditions=react-server --env-file-if-exists=.env scripts/check-db.ts",
     "check:storage": "node --conditions=react-server --env-file-if-exists=.env scripts/check-storage.ts"
   },
   "dependencies": {
+    "@better-auth/drizzle-adapter": "1.7.27",
     "@js-temporal/polyfill": "0.5.1",
+    "better-auth": "1.7.27",
     "drizzle-orm": "0.45.4",
     "next": "16.4.6",
     "pg": "8.23.1",

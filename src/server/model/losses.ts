@@ -39,7 +39,7 @@ const publicFields = sql`n.id, a.alias AS author_alias, c.kind AS case_kind, c.s
   ST_AsGeoJSON(ST_Transform(ST_MakeEnvelope(n.cell_x*500.0,n.cell_y*500.0,(n.cell_x+1.0)*500,(n.cell_y+1.0)*500,25831),4326))::json AS cell,
   n.public_revision, n.published_at::text, n.public_updated_at::text`;
 
-/** Operaciones de servidor; actorId identifica una cuenta local; la sesión se integrará en el siguiente estado.
+/** Operaciones de servidor; actorId debe proceder de la sesión verificada.
  * No son un mecanismo para aceptar identidad del navegador.
  */
 export function lossStore(pool: Pool) {

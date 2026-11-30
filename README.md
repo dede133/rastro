@@ -7,14 +7,16 @@ ubicaciones públicas aproximadas, manteniendo la posición precisa en privado.
 
 - Base de aplicación y comprobación de disponibilidad de PostgreSQL/PostGIS y almacenamiento privado.
 - Modelo interno de pérdidas con posiciones privadas, cuadrícula pública, momentos inciertos y control de revisiones.
+- Acceso con Google, cuenta local, sesión y cierre con comprobación de revocación.
 
 No incluye hallazgos, avistamientos, fotos, mensajes ni sugerencias automáticas.
-Este estado no tiene autenticación, formulario, consulta pública de pérdidas,
-mapas ni cuotas. El modelo solo se usa internamente y en pruebas.
+El modelo de pérdidas sigue siendo interno: no hay formulario de publicación,
+consulta pública de pérdidas, mapas ni cuotas. La edición y el cierre de casos
+tampoco tienen interfaz pública.
 
 ## Tecnologías y requisitos
 
-Next.js 16.4.6, React 19.3.1, TypeScript y PostgreSQL 18/PostGIS 3.7, Drizzle 0.45.4 y Temporal polyfill 0.5.1. Dependencias fijadas en el lockfile e imágenes Docker por digest.
+Next.js 16.4.6, React 19.3.1, TypeScript y PostgreSQL 18/PostGIS 3.7, Drizzle 0.45.4 y Temporal polyfill 0.5.1, Better Auth 1.7.27. Dependencias fijadas en el lockfile e imágenes Docker por digest.
 
 Node **24.22.3**, npm **11.20.0**, Docker con contenedores Linux y Compose ≥2.32
 para Watch. Comprueba `node --version` y `npm --version`; `.node-version` no instala Node.
@@ -41,6 +43,17 @@ entre contenedores usa `db:5432`.
 `.env.example` no contiene secretos. `env:init` crea `.env` con credenciales locales
 aleatorias y conserva los valores existentes. No publiques `.env`, credenciales ni
 datos de ejecución. Cambiar la contraseña en `.env` no modifica una base ya inicializada.
+
+Para habilitar Google, configura el consentimiento en Google Cloud y crea un
+cliente OAuth de aplicación web. Si la aplicación está en modo de prueba, añade
+las cuentas que vayas a utilizar como usuarios de prueba. Usa el origen
+`http://localhost:3000` y la redirección
+`http://localhost:3000/api/auth/callback/google`. Completa `GOOGLE_CLIENT_ID` y
+`GOOGLE_CLIENT_SECRET` en `.env`. Sin esos valores el acceso queda deshabilitado.
+Conserva `BETTER_AUTH_SECRET` y `BETTER_AUTH_URL=http://localhost:3000`.
+Guarda las credenciales únicamente en tu `.env` local; no las incluyas en Git
+ni en variables `NEXT_PUBLIC_*`. `env:init` genera el secreto de sesión y conserva
+la contraseña de base de datos existente.
 
 Si cambias `NEXT_DIST_DIR`, añade también la nueva salida a `.gitignore`.
 No sitúes el almacenamiento privado dentro de una salida de compilación.
@@ -69,14 +82,25 @@ Para compilar y arrancar la aplicación compilada usa `npm run build` y `npm sta
 npm run test:storage
 npm run test:time
 npm run test:sql-readiness
+npm run test:env
+npm run test:auth-signout
+npm run test:auth
 npm run test:model
 npm run lint
 npm run typecheck
 npm run build
 ```
 
-`test:model` requiere Docker con contenedores Linux. Crea una base aislada
-con credenciales sintéticas y comprueba migraciones, integridad, privacidad,
-concurrencia y persistencia; limpia únicamente sus recursos temporales.
+Las pruebas de integración requieren Docker con contenedores Linux y crean
+recursos aislados con credenciales y datos sintéticos. Comprueban también la
+actualización del esquema anterior, permisos, revocación y persistencia.
+`test:auth-signout` usa Better Auth real con almacenamiento sintético e inyección
+de fallos; `test:auth` usa PostgreSQL y rutas HTTP reales.
+
+Estas pruebas no realizan un acceso real en Google. Para comprobarlo manualmente,
+configura tus credenciales locales, recrea `app`, abre `http://localhost:3000`
+y usa «Continuar con Google». Comprueba el retorno a Rastro, la recarga con
+sesión, el cierre y un acceso posterior con la misma cuenta. Ese recorrido
+requiere validación manual y no se da por probado mediante las fixtures.
 
 Decisiones técnicas en [arquitectura](docs/arquitectura.md).

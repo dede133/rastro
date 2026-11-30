@@ -1,0 +1,38 @@
+# Recursos exclusivamente efímeros del ejecutor test:auth.
+services:
+  db:
+    extends:
+      file: compose.ras002-test.yaml
+      service: db
+  app:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1::3000"
+    environment:
+      NODE_ENV: development
+      NEXT_TELEMETRY_DISABLED: "1"
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: rastro_test
+      PGDATABASE: rastro_ras002_test
+      POSTGRES_PASSWORD: ${RAS002_TEST_PASSWORD:?Usar test:auth}
+      BETTER_AUTH_SECRET: ${RAS003_TEST_SECRET:?Usar test:auth}
+      BETTER_AUTH_URL: http://localhost:3000
+      GOOGLE_CLIENT_ID: ""
+      GOOGLE_CLIENT_SECRET: ""
+      PRIVATE_IMAGES_DIR: /var/lib/rastro/images
+    volumes:
+      - private_images:/var/lib/rastro/images
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 2s
+      timeout: 10s
+      start_period: 30s
+      retries: 30
+volumes:
+  postgres_data:
+  private_images:

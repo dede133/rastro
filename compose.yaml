@@ -15,6 +15,10 @@ services:
       PGUSER: ${PGUSER:-rastro}
       PGDATABASE: ${PGDATABASE:-rastro}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Ejecuta npm run env:init antes de arrancar}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       PRIVATE_IMAGES_DIR: /var/lib/rastro/images
     volumes:
       - private_images:/var/lib/rastro/images

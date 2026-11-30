@@ -1,8 +1,8 @@
 # Arquitectura y garantías
 
 Aplicación Next.js con PostgreSQL/PostGIS y un modelo interno de pérdidas.
-El navegador solo tiene la página inicial y el diagnóstico de disponibilidad;
-el modelo no se expone mediante rutas HTTP. Las credenciales, el pool SQL
+El navegador dispone de la página inicial, controles de sesión, autenticación
+y diagnóstico de disponibilidad; el modelo de pérdidas no se expone mediante rutas HTTP. Las credenciales, el pool SQL
 y el almacenamiento privado permanecen en servidor.
 Los módulos privados importan `server-only`. Las migraciones SQL versionadas
 definen restricciones, índices, columnas generadas y triggers; Drizzle mapea
@@ -44,3 +44,20 @@ separados de publicación y actualización. Se guardan extremos `timestamptz`,
 zona IANA y entrada original. Un día completo termina al inicio del siguiente
 día local con extremo exclusivo: puede durar 23, 24 o 25 horas. Las horas
 inexistentes se rechazan y las repetidas exigen un desfase UTC válido.
+
+## Identidad y sesión
+
+Better Auth verifica Google y enlaza su usuario con una cuenta local mediante
+`auth_local_account`. El alias público es neutro. Correos y sesiones son privados;
+los tokens OAuth no se conservan. La sesión dura siete días y se renueva a partir
+de un día, sin caché de cookies. Suspender una cuenta revoca sus sesiones al
+comprobar su estado. El cierre confirma la revocación antes de comunicar éxito.
+
+La tabla `google_identity` permanece por pertenecer a una migración inmutable;
+la aplicación ya no usa aquel mecanismo previo de resolución. Las pruebas crean
+cuentas sintéticas en un helper separado y comprueban que actualizar el esquema
+conserva los datos anteriores.
+
+
+Las pruebas de sesión utilizan cuentas sintéticas. La configuración OAuth, el
+consentimiento y el retorno real desde Google requieren una comprobación manual.
