@@ -15,17 +15,7 @@ if (!/^rastro-ras002-test-[a-f0-9]{12}$/.test(process.env.RAS002_TEST_PROJECT ??
   || process.env.PGDATABASE !== 'rastro_ras002_test' || process.env.PGHOST !== '127.0.0.1') throw new Error('Ejecutar mediante npm run test:model sobre recursos aislados.');
 const pool = new Pool({ password: process.env.POSTGRES_PASSWORD, max: 5 });
 const store = lossStore(pool);
-// Comprobación SQL del modelo espacial; todavía no existe una API de búsqueda pública.
-async function search(origin: Position, radius: number) {
-  const result=await pool.query<{id:string;distance_m:number}>(`
-    SELECT n.id,ST_Distance(n.public_center,q.origin) AS distance_m
-    FROM notice n JOIN animal_case c ON c.notice_id=n.id
-    CROSS JOIN (SELECT ST_Transform(ST_SetSRID(ST_MakePoint($1,$2),4326),25831) AS origin) q
-    WHERE n.visibility='visible' AND c.state='active'
-      AND ST_DWithin(n.public_center,q.origin,$3)
-    ORDER BY distance_m,n.published_at DESC,n.id`,[origin.longitude,origin.latitude,radius]);
-  return result.rows;
-}
+const search = async (origin: Position, radius: number) => (await store.listPublic(1, origin, radius)).items;
 const input = (position: Position): LossInput => ({species:'dog',description:'Pérdida sintética RAS-002',position,event:{kind:'unknown'}});
 
 async function rejectedSQL(query: string, values: unknown[] = [], code = '23514') {
@@ -194,7 +184,7 @@ test('RAS-002: migraciones, integridad, tiempo, geografía, revisiones y transac
         assert.deepEqual(row.rows[0].cell,expected);
       }
     });
-    await t.test('PostGIS: contigüidad, radios inclusivos y métrica de centros públicos', async () => {
+    await t.test('contigüidad, radios inclusivos y métrica pública con orden estable', async () => {
       const near = await search(q,300);
       assert(near.some(r=>r.id===idA)); assert(!near.some(r=>r.id===idB));
       // Origen WGS84 convertido tiene redondeo numérico: el límite se prueba también directamente en 25831.
@@ -205,6 +195,7 @@ test('RAS-002: migraciones, integridad, tiempo, geografía, revisiones y transac
       const actualDistance = Number((await pool.query('SELECT ST_Distance(public_center,ST_Transform(ST_SetSRID(ST_MakePoint($1,$2),4326),25831)) d FROM notice WHERE id=$3',[q.longitude,q.latitude,idB])).rows[0].d);
       assert((await search(q,actualDistance)).some(r=>r.id===idB));
       assert(!(await search(q,actualDistance-0.001)).some(r=>r.id===idB));
+      for (const radius of [0,-1,NaN,Infinity]) await assert.rejects(search(q,radius),/Radio/);
       assert(!('private_revision' in near[0])); assert(!('private_updated_at' in near[0]));
       assert(!('position' in near[0])); assert(!('longitude' in near[0]));
     });

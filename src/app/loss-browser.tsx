@@ -1,0 +1,59 @@
+'use client';
+import Link from 'next/link';
+import { useCallback,useEffect,useRef,useState } from 'react';
+import { MapView } from './map-view';
+import { eventLabel,type PublicResults } from '../shared/losses.ts';
+
+export function LossBrowser() {
+  const [result,setResult]=useState<PublicResults|null>(null),[busy,setBusy]=useState(true),[error,setError]=useState('');
+  const [filter,setFilter]=useState('');
+  const sequence=useRef(0);
+  const load=useCallback(async(query:string)=>{
+    const current=++sequence.current;setBusy(true);setError('');
+    try {const response=await fetch('/api/losses'+(query?'?'+query:''),{cache:'no-store'});const data=await response.json();
+      if(!response.ok)throw new Error(data.error??'No se han podido cargar los avisos.');
+      if(current===sequence.current){setResult(data);setFilter(query);}
+    }catch(problem){if(current===sequence.current)setError(problem instanceof Error?problem.message:'No se han podido cargar los avisos.');}
+    finally{if(current===sequence.current)setBusy(false);}
+  },[]);
+  useEffect(()=>{
+    const current=++sequence.current,controller=new AbortController();
+    async function initial(){try{const response=await fetch('/api/losses',{cache:'no-store',signal:controller.signal});const data=await response.json();if(!response.ok)throw new Error(data.error??'No se han podido cargar los avisos.');if(!controller.signal.aborted&&current===sequence.current)setResult(data);}
+      catch(problem){if(!controller.signal.aborted&&current===sequence.current)setError(problem instanceof Error?problem.message:'No se han podido cargar los avisos.');}
+      finally{if(!controller.signal.aborted&&current===sequence.current)setBusy(false);}}
+    void initial();return()=>controller.abort();
+  },[]);
+  function search(form:HTMLFormElement) {
+    const data=new FormData(form),params=new URLSearchParams();
+    for(const field of ['longitude','latitude','radius']) {const value=String(data.get(field)??'').trim();if(value)params.set(field,value);}
+    void load(params.toString());
+  }
+  function page(number:number){const params=new URLSearchParams(filter);params.set('page',String(number));void load(params.toString());}
+  return <section aria-labelledby="browse-heading" aria-busy={busy}>
+    <h1 id="browse-heading">Pérdidas publicadas</h1>
+    <p>Busca avisos activos. El mapa y el listado muestran las mismas pérdidas con su ubicación aproximada.</p>
+    <details className="search-panel"><summary>Buscar alrededor de un punto</summary>
+      <form onSubmit={event=>{event.preventDefault();search(event.currentTarget);}}>
+        <p className="hint">Sin geolocalización obligatoria. La distancia se mide hasta el centro público de cada zona.</p>
+        <div className="field-row">
+          <label>Latitud<input name="latitude" type="number" step="any" min="-90" max="90" placeholder="41.38" /></label>
+          <label>Longitud<input name="longitude" type="number" step="any" min="-180" max="180" placeholder="2.17" /></label>
+          <label>Radio en metros<input name="radius" type="number" min="0" step="any" placeholder="1000" /></label>
+        </div>
+        <div className="actions"><button disabled={busy} type="submit">Buscar por radio</button><button type="reset" className="secondary" disabled={busy} onClick={()=>void load('')}>Ver todas las pérdidas</button></div>
+      </form>
+    </details>
+    {error&&<div className="error-message" role="alert"><p>{error}</p><button type="button" onClick={()=>void load(filter)}>Reintentar consulta</button></div>}
+    {busy&&<p role="status">Buscando pérdidas…</p>}
+    {result&&<>
+      <p className="hint" role="status">Página {result.page}: {result.items.length} {result.items.length===1?'pérdida':'pérdidas'}. {result.hasMore?'Hay más resultados en la página siguiente.':''}</p>
+      <div className="browse-grid">
+        <div>{result.items.length===0?<div className="empty-state"><h2>No hay pérdidas con estos criterios</h2><p>Prueba otro punto o amplía el radio. Si has perdido un animal, puedes publicar su aviso.</p><Link href="/perdidas/nueva">Publicar una pérdida</Link></div>
+          :<ul className="loss-list">{result.items.map(item=><li key={item.id}><h2><Link href={'/avisos/'+item.id}>Pérdida · {item.species}</Link></h2><p className="loss-description">{item.description}</p><p className="hint">{eventLabel(item.event_source)}</p><p className="hint">Zona aproximada · Publicado por {item.author_alias}</p></li>)}</ul>}
+          <nav className="pagination" aria-label="Páginas de pérdidas"><button type="button" className="secondary" disabled={busy||result.page===1} onClick={()=>page(result.page-1)}>Anterior</button><button type="button" disabled={busy||!result.hasMore} onClick={()=>page(result.page+1)}>Siguiente</button></nav>
+        </div>
+        <section aria-label="Mapa de ubicaciones públicas"><MapView zones={result.items} /></section>
+      </div>
+    </>}
+  </section>;
+}

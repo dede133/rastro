@@ -1,0 +1,70 @@
+import 'server-only';
+import type { Pool } from 'pg';
+import type { RastroAuth } from '../auth/auth.ts';
+import { authAccess,AccessError } from '../auth/access.ts';
+import { lossStore } from '../model/losses.ts';
+import { isRecord,isNoticeId,NoticeValidationError,parseLoss,parsePosition,parseQuery } from './validation.ts';
+import { noticeLimits,LimitError } from './limits.ts';
+
+const headers=()=>new Headers({'Cache-Control':'no-store','Vary':'Cookie'});
+class NoticeOriginError extends Error {}
+export function noticeFailure(error:unknown) {
+  const responseHeaders=headers();
+  if (error instanceof NoticeValidationError) return Response.json({error:error.message,fields:error.fields},{status:400,headers:responseHeaders});
+  if (error instanceof NoticeOriginError) return Response.json({error:'Esta solicitud no procede del origen permitido.'},{status:403,headers:responseHeaders});
+  if (error instanceof AccessError) return Response.json({error:error.status===401 ? 'Inicia sesión para publicar una pérdida.' : 'Tu cuenta no está activa.'},{status:error.status,headers:responseHeaders});
+  if (error instanceof LimitError) {responseHeaders.set('Retry-After',String(error.retryAfter));return Response.json({error:error.message},{status:429,headers:responseHeaders});}
+  return Response.json({error:'No se pudo completar la solicitud. Vuelve a intentarlo.'},{status:503,headers:responseHeaders});
+}
+async function json(request:Request) {
+  if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json') throw new NoticeValidationError({form:'Envía los datos del formulario en formato JSON.'});
+  const reader=request.body?.getReader();
+  if (!reader) throw new NoticeValidationError({form:'Faltan los datos del formulario.'});
+  let length=0;const chunks:Uint8Array[]=[];
+  try {
+    while (true) {const part=await reader.read();if(part.done)break;length+=part.value.length;if(length>24576){await reader.cancel();throw new NoticeValidationError({form:'El formulario supera el tamaño permitido.'});}chunks.push(part.value);}
+    const bytes=new Uint8Array(length);let offset=0;for(const part of chunks){bytes.set(part,offset);offset+=part.length;}
+    try {return JSON.parse(new TextDecoder().decode(bytes)) as unknown;} catch {throw new NoticeValidationError({form:'No se han podido leer los datos del formulario.'});}
+  } finally {reader.releaseLock();}
+}
+export function noticeHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=noticeLimits()) {
+  const store=lossStore(pool);
+  async function active(request:Request,responseHeaders:Headers) {
+    if(request.headers.get('origin')!=='http://localhost:3000') throw new NoticeOriginError();
+    const result=await authAccess(pool,typeof auth==='function'?auth():auth).resolve(request.headers);
+    for(const cookie of result.headers.getSetCookie()) responseHeaders.append('set-cookie',cookie);
+    if(result.state!=='active') throw new AccessError(result.state==='anonymous'?401:403);
+    return result.account;
+  }
+  return {
+    async publish(request:Request) {
+      try {
+        const responseHeaders=headers(),account=await active(request,responseHeaders);
+        limit('publish',account.id);
+        const input=parseLoss(await json(request));
+        const id=await store.create(account.id,input);
+        return Response.json({id},{status:201,headers:responseHeaders});
+      } catch(error) {return noticeFailure(error);}
+    },
+    async preview(request:Request) {
+      try {
+        const responseHeaders=headers(),account=await active(request,responseHeaders);
+        limit('preview',account.id);
+        const value=await json(request);
+        if (!isRecord(value)||Object.keys(value).some(key=>key!=='position')) throw new NoticeValidationError({position:'Selecciona un punto válido.'});
+        const position=parsePosition(value.position);
+        const zone=await store.previewLocation(position);
+        return Response.json(zone,{headers:responseHeaders});
+      } catch(error) {return noticeFailure(error);}
+    },
+    async list(request:Request) {
+      try {const query=parseQuery(new URL(request.url));return Response.json(await store.listPublic(query.page,query.origin,query.radius),{headers:headers()});}
+      catch(error) {return noticeFailure(error);}
+    },
+    async detail(id:string) {
+      try {if(!isNoticeId(id))return Response.json({error:'Aviso no disponible.'},{status:404,headers:headers()});
+        const notice=await store.readPublic(id);return notice?Response.json(notice,{headers:headers()}):Response.json({error:'Aviso no disponible.'},{status:404,headers:headers()});}
+      catch(error){return noticeFailure(error);}
+    },
+  };
+}

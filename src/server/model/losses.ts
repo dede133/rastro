@@ -5,7 +5,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 import { accounts, cases, notices, privateLocations } from './schema.ts';
 import { normalizeEvent, type EventInput } from './time.ts';
-import type { PublicLoss } from '../../shared/losses.ts';
+import type { PublicLoss, PublicZone } from '../../shared/losses.ts';
 
 import type { Position } from '../../shared/losses.ts';
 export type { Position } from '../../shared/losses.ts';
@@ -91,6 +91,24 @@ export function lossStore(pool: Pool) {
       const result = await db.execute<PublicLoss>(sql`SELECT ${publicFields} FROM notice n JOIN animal_case c ON c.notice_id=n.id
         JOIN local_account a ON a.id=n.author_id WHERE n.id=${id} AND n.visibility='visible'`);
       return result.rows[0] ?? null;
+    },
+    async previewLocation(position: Position) {
+      validatePosition(position);
+      const result=await db.execute<PublicZone>(sql`WITH p AS (
+        SELECT rastro_cell(ST_Transform(${point(position)},25831)) AS c
+      ) SELECT ST_AsGeoJSON(ST_Transform(ST_SetSRID(ST_MakePoint((c[1]+0.5)*500,(c[2]+0.5)*500),25831),4326))::json AS center,
+        ST_AsGeoJSON(ST_Transform(ST_MakeEnvelope(c[1]*500.0,c[2]*500.0,(c[1]+1.0)*500,(c[2]+1.0)*500,25831),4326))::json AS cell FROM p`);
+      return result.rows[0];
+    },
+    async listPublic(page: number, origin?: Position, radius?: number) {
+      if (!Number.isSafeInteger(page) || page<1 || page>10000) throw new Error('Página inválida.');
+      if (origin) { validatePosition(origin); if (radius===undefined || !Number.isFinite(radius) || radius<=0) throw new Error('Radio inválido.'); }
+      const spatial=origin ? sql`AND ST_DWithin(n.public_center,ST_Transform(${point(origin)},25831),${radius})` : sql``;
+      const distance=origin ? sql`ST_Distance(n.public_center,ST_Transform(${point(origin)},25831)),` : sql``;
+      const result=await db.execute<PublicLoss>(sql`SELECT ${publicFields} FROM notice n JOIN animal_case c ON c.notice_id=n.id
+        JOIN local_account a ON a.id=n.author_id WHERE n.visibility='visible' AND c.state='active' ${spatial}
+        ORDER BY ${distance} n.published_at DESC,n.id LIMIT 26 OFFSET ${(page-1)*25}`);
+      return {items:result.rows.slice(0,25),page,hasMore:result.rows.length>25};
     },
     async readOwnPosition(actorId: string, id: string) {
       return db.transaction(async tx => {

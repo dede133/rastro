@@ -1,0 +1,16 @@
+# Solo el ejecutor test:quotas: datos y límites sintéticos, sin proveedor externo.
+services:
+  db:
+    extends:
+      file: compose.ras002-test.yaml
+      service: db
+  app:
+    extends:
+      file: compose.ras004-test.yaml
+      service: app
+    environment:
+      RASTRO_PUBLIC_LIMIT: "2"
+      RASTRO_RATE_WINDOW_SECONDS: "3"
+volumes:
+  postgres_data:
+  private_images:

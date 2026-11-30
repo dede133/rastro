@@ -1,9 +1,7 @@
 # Arquitectura y garantías
 
-Aplicación Next.js con PostgreSQL/PostGIS y un modelo interno de pérdidas.
-El navegador dispone de la página inicial, controles de sesión, autenticación
-y diagnóstico de disponibilidad; el modelo de pérdidas no se expone mediante rutas HTTP. Las credenciales, el pool SQL
-y el almacenamiento privado permanecen en servidor.
+Aplicación Next.js con PostgreSQL/PostGIS. El navegador consulta rutas HTTP;
+las credenciales, el pool SQL y el almacenamiento privado permanecen en servidor.
 Los módulos privados importan `server-only`. Las migraciones SQL versionadas
 definen restricciones, índices, columnas generadas y triggers; Drizzle mapea
 las tablas utilizadas por la aplicación y no reemplaza esas garantías.
@@ -11,7 +9,7 @@ las tablas utilizadas por la aplicación y no reemplaza esas garantías.
 ## Persistencia y permisos
 
 Aviso, caso y posición privada se guardan en una transacción. Las claves
-foráneas diferidas impiden avisos incompletos. El modelo comprueba cuenta
+foráneas diferidas impiden avisos incompletos. El servidor comprueba cuenta
 activa y autoría; el rol administrativo no permite consultar posiciones ajenas.
 Las operaciones internas de sustitución comprueban revisiones y bloquean filas.
 Un fallo revierte datos y revisiones. La interfaz de edición y cierre aún no existe.
@@ -28,9 +26,8 @@ de 500 × 500 m en ETRS89/UTM 31N (EPSG:25831), con origen fijo (0, 0).
 también para coordenadas negativas. PostgreSQL comprueba que la celda procede
 de la posición privada. El centro y el polígono se convierten a WGS84 al responder.
 
-Las pruebas SQL miden radios en metros respecto al centro público mediante
-PostGIS e incluyen el límite. No usan posiciones privadas para corregir resultados.
-El listado, la paginación y la previsualización de mapas pertenecen a un estado posterior.
+Los radios se miden en metros respecto al centro público mediante PostGIS e
+incluyen el límite. No se consultan posiciones privadas para corregir resultados.
 La separación entre un punto y su centro público puede alcanzar unos 354 m.
 Mover un punto dentro de la misma celda conserva revisión, fecha y respuesta
 públicas. Cambiar de celda o de contenido público modifica la revisión pública.
@@ -58,6 +55,29 @@ la aplicación ya no usa aquel mecanismo previo de resolución. Las pruebas crea
 cuentas sintéticas en un helper separado y comprueban que actualizar el esquema
 conserva los datos anteriores.
 
-
 Las pruebas de sesión utilizan cuentas sintéticas. La configuración OAuth, el
 consentimiento y el retorno real desde Google requieren una comprobación manual.
+
+## Consulta y ejecución
+
+La consulta pública selecciona explícitamente campos permitidos, excluye avisos
+ocultos y lista casos activos. Una ficha pública puede conservar su estado cerrado.
+Mapa y listado reciben la misma página de resultados, de hasta 25 pérdidas.
+MapLibre solicita la cartografía directamente a MapTiler con una clave web pública
+restringida por origen, manteniendo atribución y logotipo. Sin clave se conservan
+las zonas y la consulta, sin calles de referencia.
+
+Las cuotas privadas se aplican por cuenta y acción; las públicas usan la conexión
+TCP observada por `scripts/server.mjs`, sin confiar en cabeceras del cliente.
+Son cuotas por proceso y ventana fija: NAT comparte presupuesto; no hay
+coordinación entre instancias ni configuración de proxies de confianza.
+
+El almacenamiento privado se mantiene fuera de `public`, `.next`, `out` y la
+salida configurada. Se resuelven enlaces y rutas ausentes antes de crear carpetas.
+Los volúmenes Docker conservan base y almacenamiento al recrear contenedores.
+Actualmente no hay subida de fotos. El acceso está limitado a HTTP local en
+`localhost:3000`; HTTPS, cookies Secure y orígenes públicos requieren adaptar
+la configuración antes de un despliegue público.
+
+Estas decisiones cubren partes de RF01–RF05, RF08–RF09 y RNF01–RNF04,
+RNF08–RNF09. No equivalen a una acreditación completa de todos los requisitos.

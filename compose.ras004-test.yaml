@@ -1,0 +1,18 @@
+# Recursos efímeros, sin credenciales reales ni proveedor cartográfico.
+services:
+  db:
+    extends:
+      file: compose.ras002-test.yaml
+      service: db
+  app:
+    extends:
+      file: compose.ras003-test.yaml
+      service: app
+    environment:
+      MAPTILER_API_KEY: ""
+      RASTRO_PUBLISH_LIMIT: "100"
+      RASTRO_PREVIEW_LIMIT: "100"
+      RASTRO_PUBLIC_LIMIT: "1000"
+volumes:
+  postgres_data:
+  private_images:

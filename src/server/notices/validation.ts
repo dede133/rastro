@@ -1,0 +1,42 @@
+import 'server-only';
+import { normalizeEvent, type EventInput } from '../model/time.ts';
+import { validatePosition, type LossInput, type Position } from '../model/losses.ts';
+import type { LossErrors } from '../../shared/losses.ts';
+
+export class NoticeValidationError extends Error {
+  readonly fields:LossErrors;
+  constructor(fields:LossErrors) { super('Revisa los campos indicados.');this.fields=fields; }
+}
+export const isRecord=(value:unknown):value is Record<string,unknown> => !!value && typeof value==='object' && !Array.isArray(value);
+export function parsePosition(value:unknown):Position {
+  if (!isRecord(value) || Object.keys(value).some(key=>!['longitude','latitude'].includes(key))) throw new NoticeValidationError({position:'Indica una latitud y longitud válidas o selecciona un punto en el mapa.'});
+  try { validatePosition(value as Position); } catch { throw new NoticeValidationError({position:'La latitud debe estar entre −90 y 90 y la longitud entre −180 y 180.'}); }
+  return {longitude:value.longitude as number,latitude:value.latitude as number};
+}
+export function parseLoss(value:unknown):LossInput {
+  if (!isRecord(value) || Object.keys(value).some(key=>!['species','description','position','event'].includes(key))) throw new NoticeValidationError({form:'La solicitud contiene campos no admitidos.'});
+  const fields:LossErrors={};
+  if (typeof value.species!=='string' || !value.species.trim() || value.species.trim().length>80) fields.species='Indica la especie (máximo 80 caracteres). Si no la conoces, escribe «Desconocida».';
+  if (typeof value.description!=='string' || !value.description.trim() || value.description.trim().length>4000) fields.description='Describe al animal (entre 1 y 4000 caracteres).';
+  let position:Position|undefined;
+  try { position=parsePosition(value.position); } catch (error) { Object.assign(fields,(error as NoticeValidationError).fields); }
+  try { normalizeEvent(value.event as EventInput); } catch (error) {
+    fields.event=error instanceof Error && error.message==='Intervalo inválido.' ? 'El final del intervalo debe ser posterior al inicio.'
+      : 'Revisa fecha, hora y zona. Una hora repetida requiere un desfase UTC válido y una hora inexistente no se admite.';
+  }
+  if (Object.keys(fields).length) throw new NoticeValidationError(fields);
+  return {species:(value.species as string).trim(),description:(value.description as string).trim(),position:position!,event:value.event as EventInput};
+}
+export function parseQuery(url:URL) {
+  if ([...url.searchParams.keys()].some(key=>!['page','longitude','latitude','radius'].includes(key))) throw new NoticeValidationError({form:'Filtro no admitido.'});
+  const page=Number(url.searchParams.get('page') ?? '1');
+  if (!Number.isSafeInteger(page) || page<1 || page>10000) throw new NoticeValidationError({form:'Página no válida.'});
+  const keys=['longitude','latitude','radius'];
+  if (!keys.some(key=>url.searchParams.has(key))) return {page};
+  if (keys.some(key=>!url.searchParams.get(key)?.trim())) throw new NoticeValidationError({form:'Para buscar por radio, indica latitud, longitud y un radio positivo en metros.'});
+  const origin=parsePosition({longitude:Number(url.searchParams.get('longitude')),latitude:Number(url.searchParams.get('latitude'))});
+  const radius=Number(url.searchParams.get('radius'));
+  if (!Number.isFinite(radius) || radius<=0) throw new NoticeValidationError({form:'El radio debe ser un número positivo en metros.'});
+  return {page,origin,radius};
+}
+export const isNoticeId=(value:string)=>/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value);

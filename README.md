@@ -8,15 +8,15 @@ ubicaciones públicas aproximadas, manteniendo la posición precisa en privado.
 - Base de aplicación y comprobación de disponibilidad de PostgreSQL/PostGIS y almacenamiento privado.
 - Modelo interno de pérdidas con posiciones privadas, cuadrícula pública, momentos inciertos y control de revisiones.
 - Acceso con Google, cuenta local, sesión y cierre con comprobación de revocación.
+- Publicación de pérdidas sin foto; ficha pública, listado paginado y mapa con búsqueda por radio.
+- Cuotas de publicación, previsualización y consulta.
 
 No incluye hallazgos, avistamientos, fotos, mensajes ni sugerencias automáticas.
-El modelo de pérdidas sigue siendo interno: no hay formulario de publicación,
-consulta pública de pérdidas, mapas ni cuotas. La edición y el cierre de casos
-tampoco tienen interfaz pública.
+La edición y el cierre todavía no tienen interfaz pública.
 
 ## Tecnologías y requisitos
 
-Next.js 16.4.6, React 19.3.1, TypeScript y PostgreSQL 18/PostGIS 3.7, Drizzle 0.45.4 y Temporal polyfill 0.5.1, Better Auth 1.7.27. Dependencias fijadas en el lockfile e imágenes Docker por digest.
+Next.js 16.4.6, React 19.3.1, TypeScript y PostgreSQL 18/PostGIS 3.7, Drizzle 0.45.4 y Temporal polyfill 0.5.1, Better Auth 1.7.27 y MapLibre 6.19.0/MapTiler. Dependencias fijadas en el lockfile e imágenes Docker por digest.
 
 Node **24.22.3**, npm **11.20.0**, Docker con contenedores Linux y Compose ≥2.32
 para Watch. Comprueba `node --version` y `npm --version`; `.node-version` no instala Node.
@@ -55,6 +55,11 @@ Guarda las credenciales únicamente en tu `.env` local; no las incluyas en Git
 ni en variables `NEXT_PUBLIC_*`. `env:init` genera el secreto de sesión y conserva
 la contraseña de base de datos existente.
 
+`MAPTILER_API_KEY` es una clave web pública: restríngela a `localhost` en MapTiler.
+El navegador consulta al proveedor directamente. Sin clave se muestran las zonas
+sin calles. Los límites `RASTRO_PUBLISH_LIMIT`, `RASTRO_PREVIEW_LIMIT`,
+`RASTRO_PUBLIC_LIMIT` y `RASTRO_RATE_WINDOW_SECONDS` se configuran en servidor.
+
 Si cambias `NEXT_DIST_DIR`, añade también la nueva salida a `.gitignore`.
 No sitúes el almacenamiento privado dentro de una salida de compilación.
 
@@ -75,6 +80,7 @@ Las migraciones se ejecutan explícitamente y sus archivos aplicados no deben ed
 
 Para desarrollar con Node local, detén `app`, arranca `db` y usa `npm run dev`.
 Para compilar y arrancar la aplicación compilada usa `npm run build` y `npm start`.
+Usa estos scripts: la entrada Node aplica cuotas por IP TCP antes de Next.
 
 ## Pruebas
 
@@ -85,17 +91,20 @@ npm run test:sql-readiness
 npm run test:env
 npm run test:auth-signout
 npm run test:auth
+npm run test:notices:unit
+npm run test:notices
+npm run test:maps
+npm run test:quotas:unit
+npm run test:quotas
 npm run test:model
 npm run lint
 npm run typecheck
 npm run build
 ```
 
-Las pruebas de integración requieren Docker con contenedores Linux y crean
-recursos aislados con credenciales y datos sintéticos. Comprueban también la
-actualización del esquema anterior, permisos, revocación y persistencia.
-`test:auth-signout` usa Better Auth real con almacenamiento sintético e inyección
-de fallos; `test:auth` usa PostgreSQL y rutas HTTP reales.
+Las pruebas de integración requieren Docker. Las de navegador requieren Chromium:
+`npx playwright-core install chromium`. Usan recursos aislados y datos sintéticos;
+no necesitan credenciales reales de Google ni MapTiler.
 
 Estas pruebas no realizan un acceso real en Google. Para comprobarlo manualmente,
 configura tus credenciales locales, recrea `app`, abre `http://localhost:3000`
@@ -103,4 +112,8 @@ y usa «Continuar con Google». Comprueba el retorno a Rastro, la recarga con
 sesión, el cierre y un acceso posterior con la misma cuenta. Ese recorrido
 requiere validación manual y no se da por probado mediante las fixtures.
 
-Decisiones técnicas en [arquitectura](docs/arquitectura.md).
+La cartografía real de MapTiler y la restricción efectiva de su clave por origen
+tampoco se han validado en esta copia. Las pruebas automatizadas sustituyen al
+proveedor por respuestas sintéticas.
+
+Decisiones técnicas en [arquitectura](docs/arquitectura.md) y alcance de las [pruebas](docs/pruebas.md).

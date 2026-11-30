@@ -13,3 +13,13 @@ export type PublicLoss = PublicZone & {
   location_approximate:true; grid_version:number; public_revision:number;
   published_at:string; public_updated_at:string;
 };
+export type LossErrors = Partial<Record<'species'|'description'|'event'|'position'|'form',string>>;
+export type PublicResults = {items:PublicLoss[];page:number;hasMore:boolean};
+
+const moment = (value:{local:string;offset?:string}) => value.local.replace('T',' · ') + (value.offset ? ` (UTC${value.offset})` : '');
+export function eventLabel(source:EventInput):string {
+  if (source.kind === 'unknown') return 'Momento desconocido';
+  if (source.kind === 'exact') return `${moment(source.at)} · ${source.zone ?? 'Europe/Madrid'}`;
+  if ('day' in source) return `Día aproximado: ${source.day} · ${source.zone ?? 'Europe/Madrid'}`;
+  return `Entre ${moment(source.start)} y ${moment(source.end)} · ${source.zone ?? 'Europe/Madrid'}`;
+}

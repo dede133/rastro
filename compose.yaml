@@ -19,6 +19,11 @@ services:
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      MAPTILER_API_KEY: ${MAPTILER_API_KEY:-}
+      RASTRO_PUBLISH_LIMIT: ${RASTRO_PUBLISH_LIMIT:-5}
+      RASTRO_PREVIEW_LIMIT: ${RASTRO_PREVIEW_LIMIT:-60}
+      RASTRO_PUBLIC_LIMIT: ${RASTRO_PUBLIC_LIMIT:-120}
+      RASTRO_RATE_WINDOW_SECONDS: ${RASTRO_RATE_WINDOW_SECONDS:-60}
       PRIVATE_IMAGES_DIR: /var/lib/rastro/images
     volumes:
       - private_images:/var/lib/rastro/images
@@ -37,7 +42,16 @@ services:
           path: ./src
           target: /app/src
           initial_sync: true
-        - action: sync
+          ignore:
+            - server/notices/limits.ts
+            - server/notices/public-limit.ts
+        - action: sync+restart
+          path: ./src/server/notices/limits.ts
+          target: /app/src/server/notices/limits.ts
+        - action: sync+restart
+          path: ./src/server/notices/public-limit.ts
+          target: /app/src/server/notices/public-limit.ts
+        - action: sync+restart
           path: ./scripts
           target: /app/scripts
           initial_sync: true

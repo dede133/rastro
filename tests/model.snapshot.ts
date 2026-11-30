@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Pool } from 'pg';
 import { migrate } from '../src/server/model/migrate.ts';
-if (!/^rastro-ras00[23]-test-[a-f0-9]{12}$/.test(process.env.RAS002_TEST_PROJECT ?? '')
+if (!/^rastro-ras00[234]-test-[a-f0-9]{12}$/.test(process.env.RAS002_TEST_PROJECT ?? '')
   || process.env.PGDATABASE !== 'rastro_ras002_test' || process.env.PGHOST !== '127.0.0.1') throw new Error('Base aislada obligatoria.');
 const pool = new Pool({password:process.env.POSTGRES_PASSWORD});
 try {
