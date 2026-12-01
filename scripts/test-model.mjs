@@ -43,6 +43,33 @@ const modes = {
     "persist": false,
     "inContainer": false
   },
+  "--photos-browser": {
+    "label": "fotografías en navegador",
+    "prefix": "rastro-ras004-test-",
+    "compose": "compose.ras004-test.yaml",
+    "test": "tests/photos.browser.integration.test.ts",
+    "app": true,
+    "persist": true,
+    "inContainer": false
+  },
+  "--photos-http": {
+    "label": "desconexión HTTP real de fotografías",
+    "prefix": "rastro-ras004-test-",
+    "compose": "compose.ras004-test.yaml",
+    "test": "tests/photos.http.integration.test.ts",
+    "app": true,
+    "persist": false,
+    "inContainer": true
+  },
+  "--photos": {
+    "label": "fotografías",
+    "prefix": "rastro-ras004-test-",
+    "compose": "compose.ras004-test.yaml",
+    "test": "tests/photos.integration.test.ts",
+    "app": true,
+    "persist": false,
+    "inContainer": true
+  },
   "--quotas": {
     "label": "cuotas",
     "prefix": "rastro-ras004-test-",
@@ -111,6 +138,11 @@ try {
   phase = 'pruebas de integración (cada subprueba identifica migración o dominio)';
   if (mode.inContainer) console.log(compose('exec','-T','-e',`RAS002_TEST_PROJECT=${project}`,'app','node','--conditions=react-server','--test',mode.test));
   else console.log(run(process.execPath,['--conditions=react-server','--test',mode.test],databaseEnv()));
+  if(option==='--photos'){
+    console.log('Recreando contenedores para comprobar fotografías en el volumen privado...');
+    compose('down');compose('up','-d','--wait','--wait-timeout','90');await ready();
+    console.log(compose('exec','-T','-e',`RAS002_TEST_PROJECT=${project}`,'app','node','--conditions=react-server','tests/photos.persistence.ts'));
+  }
   // Mapas/cuotas no repiten las comprobaciones de persistencia del dominio.
   if (mode.persist) {
     const snapshot = () => run(process.execPath,['--conditions=react-server','tests/model.snapshot.ts'],databaseEnv());

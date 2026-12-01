@@ -8,7 +8,7 @@ try {
   await migrate(pool);
   const rows = [];
   for (const name of ['rastro_migration','grid_configuration','local_account','google_identity','notice','animal_case','private_location',
-    'auth_user','auth_account','auth_session','auth_verification','auth_local_account']) {
+    'auth_user','auth_account','auth_session','auth_verification','auth_local_account','notice_photo']) {
     const result = await pool.query(`SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]'::jsonb) data FROM ${name} t`);
     rows.push(result.rows[0].data);
   }

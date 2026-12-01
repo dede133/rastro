@@ -29,6 +29,60 @@ y tamaños de pantalla son comprobaciones parciales.
 Los comandos disponibles y sus requisitos están en el [README](../README.md).
 No se incluyen resultados históricos ni se afirma una validación no ejecutada.
 
+## Fotografías
+
+`test:photos:unit` verifica contenido/formatos estáticos, byte exacto y exceso,
+50 millones de píxeles y exceso, orientación, metadatos, rechazo de animaciones,
+reserva única y límites de multipart sin confiar en Content-Length.
+Las fixtures se generan; no se guardan fotografías personales en el repositorio.
+
+`test:photos` trabaja dentro de app Docker aislada: HTTP real y sesiones sintéticas,
+autoría, subida de 10 MB, permisos, URL directa/HEAD, visibilidad, fallo de disco y
+SQL, COMMIT incierto, simulación y aplicación segura de limpieza, concurrencia y
+persistencia de referencias/bytes tras recrear contenedores. Pausa un hijo propio
+para comprobar su terminación al plazo y ausencia de transacción durante tratamiento.
+Registra medidas para imágenes sintéticas de 50 MP y los recursos cgroup del entorno;
+son muestras, no una garantía de rendimiento o memoria para todas las imágenes.
+
+`test:photos:browser` comprueba selección, retirada y conservación de campos ante
+error, envío real, ficha visitante y recarga en 360 × 800 y 1280 × 720 con ambas
+orientaciones. Guarda capturas locales en `test-results/photos` (ignorado), o en
+`RASTRO_PHOTO_EVIDENCE_DIR` si se configura para el ejecutor de pruebas. El puerto
+aleatorio de transporte usa el origen canónico del piloto como los tests de avisos;
+no se amplía la lista de orígenes de la aplicación. No completa OAuth ni carga
+MapTiler real. No equivale a una auditoría completa de accesibilidad.
+
+## Regresiones de la revisión de fotografías
+
+Las pruebas específicas rechazan las dos variantes reproducidas de nombre/cabecera
+Content-Disposition duplicados; incluyen texto cuyo tamaño UTF-8 decodificado supera
+24 KiB aunque los bytes originales no lo hagan, antes de interpretar JSON.
+Se verifican cancelación previa, durante lectura y durante el hijo: terminación y
+recogida, ausencia de aviso/archivo nuevo, limpieza de listeners, reutilización de
+la reserva y ausencia de promesas rechazadas sin manejar. Una señal antigua no
+puede liberar una reserva nueva. La prueba de timeout también comprueba listeners.
+Se conserva otra prueba en la que se cancela durante un COMMIT incierto ya
+confirmado: referencia y bytes se conservan; no se borra por asumir rollback.
+
+La concurrencia usa dos imágenes de colores y dimensiones distintos y verifica
+para cada aviso descripción, clave exclusiva, dimensiones y hash de sus bytes.
+El recorrido de navegador comprueba File.type vacío y application/octet-stream
+reales en el DOM, con JPEG válido, y completa la publicación/consulta de ambos.
+Son regresiones con datos sintéticos y no sustituyen las validaciones reales pendientes.
+
+`test:photos:http` usa `compose.ras004-test.yaml` y compila una salida separada
+antes de arrancar la entrada HTTP de producción en otro proceso. Un observador
+exclusivo de pruebas pausa el primer hijo real al recibir su evento de arranque;
+la publicación ya ha pasado por TCP, sesión, multipart y reserva del servidor.
+Se comprueban PID/estado detenido y un 503 concurrente antes de cerrar el socket
+del cliente. La prueba espera el evento close del hijo, exige SIGKILL y ausencia
+del PID (también de la lista de hijos, sin zombi) antes de cinco segundos, comprueba
+que no aumentan avisos/casos/posiciones/referencias/archivos y completa después
+una publicación HTTP con 201. No llama al controlador ni aborta su Request.
+La pausa no cambia el tratamiento de producción: el preload solo se carga desde
+esta prueba, exige IPC y destino aislado. La prueba anterior del Request/controlador
+y las regresiones de COMMIT incierto siguen siendo comprobaciones separadas.
+
 ## Validación manual pendiente
 
 No se ha ejecutado en esta copia el recorrido real de Google con consentimiento,

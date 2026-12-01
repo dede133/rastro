@@ -13,7 +13,7 @@ export type PublicLoss = PublicZone & {
   location_approximate:true; grid_version:number; public_revision:number;
   published_at:string; public_updated_at:string;
 };
-export type LossErrors = Partial<Record<'species'|'description'|'event'|'position'|'form',string>>;
+export type LossErrors = Partial<Record<'species'|'description'|'event'|'position'|'photo'|'form',string>>;
 export type PublicResults = {items:PublicLoss[];page:number;hasMore:boolean};
 
 const moment = (value:{local:string;offset?:string}) => value.local.replace('T',' · ') + (value.offset ? ` (UTC${value.offset})` : '');

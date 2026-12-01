@@ -37,13 +37,14 @@ async function resolveDestination(target: string, depth = 0): Promise<string> {
   return path.join(await resolveDestination(parent, depth + 1), path.basename(target));
 }
 
-export async function preparePrivateImagesDirectory(): Promise<string> {
+export async function preparePrivateImagesDirectory({create=true}:{create?:boolean}={}): Promise<string> {
   const target = path.resolve(/* turbopackIgnore: true */ process.env.PRIVATE_IMAGES_DIR ?? 'data/private/images');
   const reserved = [...new Set(['public', '.next', 'out', getNextDistDir()].map(directory => path.resolve(/* turbopackIgnore: true */ directory)))];
   assertPrivate(target, reserved);
   const actualReserved = await Promise.all(reserved.map(directory => resolveDestination(directory)));
   const destination = await resolveDestination(target);
   assertPrivate(destination, [...reserved, ...actualReserved]);
+  if(!create)return destination;
   // Validation precedes every mkdir, including when the requested suffix is absent.
   await mkdir(/* turbopackIgnore: true */ destination, { recursive: true, mode: 0o700 });
   const actual = await realpath(/* turbopackIgnore: true */ destination);

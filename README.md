@@ -8,15 +8,15 @@ ubicaciones públicas aproximadas, manteniendo la posición precisa en privado.
 - Base de aplicación y comprobación de disponibilidad de PostgreSQL/PostGIS y almacenamiento privado.
 - Modelo interno de pérdidas con posiciones privadas, cuadrícula pública, momentos inciertos y control de revisiones.
 - Acceso con Google, cuenta local, sesión y cierre con comprobación de revocación.
-- Publicación de pérdidas sin foto; ficha pública, listado paginado y mapa con búsqueda por radio.
+- Publicación de pérdidas con una fotografía opcional; ficha pública, listado paginado y mapa con búsqueda por radio.
 - Cuotas de publicación, previsualización y consulta.
 
-No incluye hallazgos, avistamientos, fotos, mensajes ni sugerencias automáticas.
+No incluye hallazgos, avistamientos, mensajes ni sugerencias automáticas.
 La edición y el cierre todavía no tienen interfaz pública.
 
 ## Tecnologías y requisitos
 
-Next.js 16.4.6, React 19.3.1, TypeScript y PostgreSQL 18/PostGIS 3.7, Drizzle 0.45.4 y Temporal polyfill 0.5.1, Better Auth 1.7.27 y MapLibre 6.19.0/MapTiler. Dependencias fijadas en el lockfile e imágenes Docker por digest.
+Next.js 16.4.6, React 19.3.1, TypeScript y PostgreSQL 18/PostGIS 3.7, Drizzle 0.45.4 y Temporal polyfill 0.5.1, Better Auth 1.7.27 y MapLibre 6.19.0/MapTiler y sharp 0.35.6. Dependencias fijadas en el lockfile e imágenes Docker por digest.
 
 Node **24.22.3**, npm **11.20.0**, Docker con contenedores Linux y Compose ≥2.32
 para Watch. Comprueba `node --version` y `npm --version`; `.node-version` no instala Node.
@@ -82,6 +82,44 @@ Para desarrollar con Node local, detén `app`, arranca `db` y usa `npm run dev`.
 Para compilar y arrancar la aplicación compilada usa `npm run build` y `npm start`.
 Usa estos scripts: la entrada Node aplica cuotas por IP TCP antes de Next.
 
+## Fotografías y limpieza
+
+Una fotografía opcional por pérdida: JPEG, PNG o WebP estáticos, máximo
+10.000.000 bytes y 50.000.000 píxeles. Puedes previsualizarla, cambiarla o retirarla
+antes de publicar. Se aplica orientación y se genera una sola copia WebP de calidad
+80, encajada en 2048 × 2048 sin recortar ni ampliar; el original y sus metadatos
+no se conservan. Evita contactos, personas o direcciones visibles en la propia imagen.
+
+La copia reside en el volumen privado y se sirve mediante una ruta que comprueba
+la visibilidad del aviso. No hay galería ni edición posterior de fotografías.
+Una subida ocupa la reserva del proceso desde la recepción: otra recibe 503 con
+espera indicada; no se encola. El tratamiento usa un hijo con límite de 10 segundos.
+Si la solicitud se cancela antes de guardar, se detienen recepción y tratamiento;
+se espera al cierre del hijo antes de liberar la reserva. Una confirmación SQL ya
+iniciada conserva el manejo de resultado incierto descrito debajo.
+El multipart tiene recepción máxima de 30 segundos y límites propios de cuerpo,
+campos y cabeceras; los JSON de otras operaciones mantienen 24 KiB.
+
+Para revisar archivos de fotografías sin referencia, usando la misma base y volumen:
+
+```powershell
+docker compose exec app npm run photos:clean
+```
+
+Por defecto **simula**. Para aplicar la limpieza revisada:
+
+```powershell
+docker compose exec app npm run photos:clean -- --apply
+```
+
+Solo considera archivos propios con más de 24 horas sin referencia en base; conserva
+las fotos de avisos ocultos/cerrados, enlaces y archivos ajenos. Usa exclusión frente
+a publicaciones activas y falla sin borrar si no puede comprobar SQL. No es una
+tarea periódica ni elimina los datos de un aviso. Tras un guardado incierto puede
+quedar una copia privada para esta reconciliación: no se anuncia éxito ni se borra
+una imagen posiblemente referenciada. Los reenvíos no son idempotentes; si se pierde
+la respuesta, comprueba el listado antes de publicar otra vez.
+
 ## Pruebas
 
 ```powershell
@@ -96,6 +134,10 @@ npm run test:notices
 npm run test:maps
 npm run test:quotas:unit
 npm run test:quotas
+npm run test:photos:unit
+npm run test:photos
+npm run test:photos:browser
+npm run test:photos:http
 npm run test:model
 npm run lint
 npm run typecheck

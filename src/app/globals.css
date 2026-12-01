@@ -71,3 +71,10 @@ input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="
   .map-canvas { height: 20rem; }
   .app-shell, .form-shell { margin-top: 1.75rem; }
 }
+
+.photo-preview { display: grid; gap: 1rem; }
+.photo-preview img, .loss-photo { display: block; max-width: 100%; width: auto; height: auto; object-fit: contain; border-radius: 8px; }
+.photo-preview img { max-height: 320px; }
+.loss-photo { max-height: 560px; margin-block: 1.5rem; }
+.photo-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+input[type="file"] { width: 100%; min-width: 0; }

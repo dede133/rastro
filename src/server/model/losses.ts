@@ -2,8 +2,8 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import type { Pool } from 'pg';
-import { accounts, cases, notices, privateLocations } from './schema.ts';
+import type { Pool,PoolClient } from 'pg';
+import { accounts, cases, notices, privateLocations, photos } from './schema.ts';
 import { normalizeEvent, type EventInput } from './time.ts';
 import type { PublicLoss, PublicZone } from '../../shared/losses.ts';
 
@@ -42,7 +42,7 @@ const publicFields = sql`n.id, a.alias AS author_alias, c.kind AS case_kind, c.s
 /** Operaciones de servidor; actorId debe proceder de la sesión verificada.
  * No son un mecanismo para aceptar identidad del navegador.
  */
-export function lossStore(pool: Pool) {
+export function lossStore(pool: Pool|PoolClient) {
   const db = drizzle(pool);
   type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
   async function active(tx: Transaction, actorId: string) {
@@ -54,7 +54,7 @@ export function lossStore(pool: Pool) {
     return { cellX: result.rows[0].cell[0], cellY: result.rows[0].cell[1] };
   }
   return {
-    async create(actorId: string, input: LossInput) {
+    async create(actorId: string, input: LossInput, photo?:{storageKey:string;width:number;height:number;byteSize:number}) {
       const data = validate(input);
       return db.transaction(async tx => {
         await active(tx, actorId);
@@ -62,6 +62,7 @@ export function lossStore(pool: Pool) {
         await tx.insert(notices).values({ id, authorId: actorId, ...data, ...cell });
         await tx.insert(cases).values({ noticeId: id });
         await tx.insert(privateLocations).values({ noticeId: id, position: point(input.position) });
+        if(photo)await tx.insert(photos).values({noticeId:id,...photo,format:'webp'});
         return id; // La promesa de transacción resuelve después de COMMIT.
       });
     },

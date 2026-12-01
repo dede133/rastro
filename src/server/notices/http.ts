@@ -6,10 +6,16 @@ import { lossStore } from '../model/losses.ts';
 import { isRecord,isNoticeId,NoticeValidationError,parseLoss,parsePosition,parseQuery } from './validation.ts';
 import { noticeLimits,LimitError } from './limits.ts';
 
+import { withPhotoProcessing,PhotoError,assertPhotoActive } from '../photos/processor.ts';
+import { photoSubmission } from '../photos/upload.ts';
+import { publishPhoto } from '../photos/files.ts';
+
 const headers=()=>new Headers({'Cache-Control':'no-store','Vary':'Cookie'});
 class NoticeOriginError extends Error {}
 export function noticeFailure(error:unknown) {
   const responseHeaders=headers();
+  if(error instanceof DOMException&&error.name==='AbortError')return Response.json({error:'La solicitud se ha cancelado.'},{status:400,headers:responseHeaders});
+  if(error instanceof PhotoError){if(error.status===503)responseHeaders.set('Retry-After','1');return Response.json({error:error.message,fields:{photo:error.message}},{status:error.status,headers:responseHeaders});}
   if (error instanceof NoticeValidationError) return Response.json({error:error.message,fields:error.fields},{status:400,headers:responseHeaders});
   if (error instanceof NoticeOriginError) return Response.json({error:'Esta solicitud no procede del origen permitido.'},{status:403,headers:responseHeaders});
   if (error instanceof AccessError) return Response.json({error:error.status===401 ? 'Inicia sesión para publicar una pérdida.' : 'Tu cuenta no está activa.'},{status:error.status,headers:responseHeaders});
@@ -41,8 +47,16 @@ export function noticeHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=noti
       try {
         const responseHeaders=headers(),account=await active(request,responseHeaders);
         limit('publish',account.id);
-        const input=parseLoss(await json(request));
-        const id=await store.create(account.id,input);
+        const id=request.headers.get('content-type')?.toLowerCase().startsWith('multipart/form-data')
+          ?await withPhotoProcessing(async process=>{
+            const {input,photo}=await photoSubmission(request);
+            const treated=photo?await process(photo):null;
+            // Frontera de guardado: no iniciar escrituras tras una cancelación.
+            // Una vez iniciada esa fase se conserva la política de COMMIT incierto.
+            assertPhotoActive(request.signal);
+            return treated?publishPhoto(pool,account.id,input,treated):store.create(account.id,input);
+          },request.signal)
+          :await store.create(account.id,parseLoss(await json(request)));
         return Response.json({id},{status:201,headers:responseHeaders});
       } catch(error) {return noticeFailure(error);}
     },

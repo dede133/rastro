@@ -33,6 +33,10 @@ export const cases = pgTable('animal_case', {
   kind: text('kind').notNull().default('loss'), state: text('state').notNull().default('active'),
   closedAt: instant('closed_at'),
 });
+export const photos = pgTable('notice_photo', {
+  noticeId: uuid('notice_id').primaryKey().references(() => notices.id), storageKey: uuid('storage_key').notNull().unique(),
+  format: text('format').notNull(), width: integer('width').notNull(), height: integer('height').notNull(), byteSize: integer('byte_size').notNull(),
+});
 export const privateLocations = pgTable('private_location', {
   noticeId: uuid('notice_id').primaryKey().references(() => notices.id),
   position: point('position').notNull(), privateRevision: integer('private_revision').notNull().default(1),

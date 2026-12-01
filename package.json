@@ -29,7 +29,12 @@
     "test:model": "node scripts/test-model.mjs",
     "db:migrate": "node --conditions=react-server --env-file-if-exists=.env scripts/migrate.ts",
     "check:db": "node --conditions=react-server --env-file-if-exists=.env scripts/check-db.ts",
-    "check:storage": "node --conditions=react-server --env-file-if-exists=.env scripts/check-storage.ts"
+    "check:storage": "node --conditions=react-server --env-file-if-exists=.env scripts/check-storage.ts",
+    "photos:clean": "node --conditions=react-server --env-file-if-exists=.env scripts/clean-photos.ts",
+    "test:photos:unit": "node --conditions=react-server --test tests/photos.unit.test.ts",
+    "test:photos": "node scripts/test-model.mjs --photos",
+    "test:photos:browser": "node scripts/test-model.mjs --photos-browser",
+    "test:photos:http": "node scripts/test-model.mjs --photos-http"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "1.7.27",
@@ -41,7 +46,8 @@
     "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "server-only": "0.0.1"
+    "server-only": "0.0.1",
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

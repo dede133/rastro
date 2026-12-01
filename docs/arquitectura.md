@@ -75,9 +75,74 @@ coordinación entre instancias ni configuración de proxies de confianza.
 El almacenamiento privado se mantiene fuera de `public`, `.next`, `out` y la
 salida configurada. Se resuelven enlaces y rutas ausentes antes de crear carpetas.
 Los volúmenes Docker conservan base y almacenamiento al recrear contenedores.
-Actualmente no hay subida de fotos. El acceso está limitado a HTTP local en
+El acceso está limitado a HTTP local en
 `localhost:3000`; HTTPS, cookies Secure y orígenes públicos requieren adaptar
 la configuración antes de un despliegue público.
+
+## Fotografía opcional
+
+`notice_photo` asocia como máximo una copia tratada a un aviso, con clave UUID,
+formato WebP, tamaño y dimensiones. Se añade mediante una migración nueva;
+las migraciones previas no cambian. La consulta pública del modelo mantiene
+su selección explícita; la ficha consulta aparte la imagen visible y solo entrega
+su URL de acceso y dimensiones, nunca la clave de almacenamiento.
+
+La ruta de publicación conserva JSON de 24 KiB y admite multipart acotado solo
+para este recorrido: máximo 10.040.960 bytes totales, un campo JSON de 24 KiB,
+una foto de 10.000.000 bytes y cabeceras de parte de 4096 bytes. Se comprueban
+bytes reales, número de partes/campos y errores antes de procesar la imagen.
+Recepción máxima 30 s. Origen, cuenta activa y cuota se comprueban antes de leer.
+Se rechazan cabeceras Content-Disposition o parámetros name duplicados, y se
+revalidan nombres, cardinalidad y bytes UTF-8 del FormData real antes de JSON.parse;
+el lector previo no sustituye la validación de la representación ya decodificada.
+
+Una reserva por proceso, sin cola, abarca recepción, tratamiento y guardado.
+La decodificación/compresión ocurre en un proceso hijo con sharp, caché desactivada
+y un hilo de trabajo. Solo JPEG/PNG/WebP estáticos, máximo 50 millones de píxeles;
+se rechazan también APNG y WebP animados. Se aplica orientación y se recodifica
+a WebP calidad 80, máximo 2048 × 2048 sin ampliar, recortar ni deformar. No se
+copian EXIF/GPS/XMP/IPTC/ICC. Un supervisor termina y espera al hijo al agotar 10 s;
+no es un plazo total de recepción y SQL ni una garantía de tiempo real bajo saturación.
+
+La señal de la solicitud se comprueba también si ya llega abortada. Durante
+recepción se cancela el reader; durante tratamiento se termina al hijo y se espera
+close antes de liberar la reserva. Se eliminan listeners y temporizador en todas
+las salidas. Tras tratar la foto se comprueba otra vez la señal antes de iniciar
+el guardado. Una vez iniciada esa fase no se interrumpe por esta señal la
+confirmación SQL ni se sustituye su resultado por un error de cancelación.
+Con la entrada HTTP de Node, Next vincula esa señal al cierre prematuro de la
+respuesta: la desconexión TCP durante tratamiento activa la misma cancelación.
+La terminación normal de la respuesta no se interpreta como desconexión.
+
+No se mantiene una transacción SQL durante la decodificación o compresión.
+Después, una conexión toma bloqueo asesor compartido (25831,4), escribe solo la
+copia tratada con nombre exclusivo y permisos restringidos, y guarda aviso/caso,
+posición y referencia en una transacción. El archivo no es accesible por HTTP
+antes de esa referencia confirmada. No hacen falta originales ni temporales en
+disco: la entrada y el tratamiento se mantienen en memoria acotada. Una caída
+durante escritura puede dejar un archivo privado sin referencia.
+
+SQL y filesystem no son una transacción conjunta. Ante error se consulta la
+referencia en la misma conexión como barrera tras COMMIT/ROLLBACK: solo si confirma
+ausencia se retira el archivo propio; si hay referencia o la conexión no permite
+decidir, se conserva. No se anuncia éxito por una excepción de resultado incierto.
+La limpieza manual simula por defecto y solo elimina con `--apply`, tras más de
+24 h según mtime, sin referencias y bajo bloqueo exclusivo frente a creaciones.
+Solo reconoce UUID.webp de su subdirectorio; no sigue enlaces, no recorre otros
+directorios y no borra archivos ajenos ni imágenes de avisos ocultos/cerrados.
+
+GET/HEAD `/api/losses/{id}/image` comprueba aviso visible y referencia en cada
+petición; cerrado visible conserva foto. Ausente/oculto/sin foto da 404, sin
+excepción administrativa. Fallos de archivo/SQL dan error temporal genérico.
+No hay acceso estático, y se responde WebP con no-store/nosniff; se evita el
+optimizador público de Next para no mantener copias que eludan la visibilidad.
+La cuota pública existente cubre el prefijo, incluidas las peticiones HEAD.
+No se pueden retirar copias ya descargadas por un visitante.
+
+El límite de píxeles, la reserva y el plazo no constituyen una cota de memoria
+por proceso ni garantizan aceptar todas las imágenes válidas en 10 segundos.
+El hijo hereda los recursos del contenedor; medir en cada entorno antes de
+desplegar. El desarrollo local no acredita producción ni despliegue multiinstancia.
 
 Estas decisiones cubren partes de RF01–RF05, RF08–RF09 y RNF01–RNF04,
 RNF08–RNF09. No equivalen a una acreditación completa de todos los requisitos.

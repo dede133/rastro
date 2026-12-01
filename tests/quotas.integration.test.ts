@@ -38,6 +38,8 @@ test('cuotas públicas en Next real: socket, ficha HTTP 429 y recuperación; dat
       assert.equal((await get('/api/losses','127.0.0.31')).status,200);
       const blocked=await get('/avisos/'+id,'127.0.0.31');assert.equal(blocked.status,429);retry=Number(blocked.retry);assert(retry>0&&retry<=3);assert.match(blocked.body,/demasiadas consultas/);assert(!blocked.body.includes('Aviso sintético para cuotas'));
       assert.equal((await get('/avisos/'+id+'?_rsc=synthetic','127.0.0.31',{rsc:'1'})).status,429);
+      assert.equal((await get('/api/losses/'+id+'/image','127.0.0.31')).status,429);
+      assert.equal((await get('/api/losses/'+id+'/image','127.0.0.31',{},'HEAD')).status,429);
       const head=await get('/avisos/'+id,'127.0.0.31',{},'HEAD');assert.equal(head.status,429);assert(head.retry);assert.equal(head.body,'');
       assert.equal((await get('/avisos/'+id,'127.0.0.32')).status,200);
     });
