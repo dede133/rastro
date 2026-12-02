@@ -13,7 +13,7 @@ export function publicRequestGate(limit=createNoticeLimits()) {
     try {path=decodeURIComponent(new URL(request.url??'/','http://rastro.invalid').pathname).replace(/\/+/g,'/');}
     catch {response.writeHead(400,{'Cache-Control':'no-store'});response.end();return false;}
     const detail=/^\/avisos(?:\/|$)/.test(path);
-    const query=/^\/api\/losses(?:\/|$)/.test(path)&&(request.method==='GET'||request.method==='HEAD');
+    const query=/^\/api\/(?:losses|cases)(?:\/|$)/.test(path)&&(request.method==='GET'||request.method==='HEAD');
     if(!detail&&!query)return true;
     const origin=peerOrigin(request.socket.remoteAddress);
     if(!origin){response.writeHead(503,{'Cache-Control':'no-store'});response.end('No se pudo identificar la conexión. Vuelve a intentarlo.');return false;}

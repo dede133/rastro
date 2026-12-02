@@ -6,13 +6,24 @@ ubicaciones públicas aproximadas, manteniendo la posición precisa en privado.
 ## Funcionalidades actuales
 
 - Base de aplicación y comprobación de disponibilidad de PostgreSQL/PostGIS y almacenamiento privado.
-- Modelo interno de pérdidas con posiciones privadas, cuadrícula pública, momentos inciertos y control de revisiones.
+- Modelo interno de pérdidas y hallazgos con posiciones privadas, cuadrícula pública, momentos inciertos y control de revisiones.
 - Acceso con Google, cuenta local, sesión y cierre con comprobación de revocación.
-- Publicación de pérdidas con una fotografía opcional; ficha pública, listado paginado y mapa con búsqueda por radio.
+- Publicación de pérdidas y hallazgos con una fotografía opcional; ficha pública, listado paginado y mapa con búsqueda por radio.
 - Cuotas de publicación, previsualización y consulta.
 
-No incluye hallazgos, avistamientos, mensajes ni sugerencias automáticas.
+No incluye avistamientos, mensajes ni sugerencias automáticas.
 La edición y el cierre todavía no tienen interfaz pública.
+
+El hallazgo informa de un animal encontrado o recogido cuyo responsable se desconoce;
+si solo se ha visto, corresponde a un avistamiento. Publicación de hallazgos en
+`/hallazgos/nuevo` y pérdidas en `/perdidas/nueva`, con un formulario compartido y
+redirección a la ficha tras guardar. Listado y mapa consultan ambos tipos activos,
+con etiquetas y símbolos distintos, la misma paginación y radio públicos.
+
+`/api/cases` admite ambos tipos (`kind: loss | finding` al publicar).
+Las rutas `/api/losses` conservan su contrato exclusivo de pérdidas, incluidas
+ficha e imagen; un identificador de hallazgo devuelve 404 en esas rutas.
+Ambas familias comparten las cuotas por acción, cuenta u origen público.
 
 ## Tecnologías y requisitos
 
@@ -84,7 +95,7 @@ Usa estos scripts: la entrada Node aplica cuotas por IP TCP antes de Next.
 
 ## Fotografías y limpieza
 
-Una fotografía opcional por pérdida: JPEG, PNG o WebP estáticos, máximo
+Una fotografía opcional por caso: JPEG, PNG o WebP estáticos, máximo
 10.000.000 bytes y 50.000.000 píxeles. Puedes previsualizarla, cambiarla o retirarla
 antes de publicar. Se aplica orientación y se genera una sola copia WebP de calidad
 80, encajada en 2048 × 2048 sin recortar ni ampliar; el original y sus metadatos

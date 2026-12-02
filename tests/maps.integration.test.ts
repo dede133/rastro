@@ -14,7 +14,7 @@ test('MapLibre y MapTiler: solicitudes directas, atribución y fallos controlado
     const context=await browser.newContext({viewport:{width:360,height:800}}),page=await context.newPage();
     let status=200;
     const requests:{origin:string;path:string;cookie:boolean}[]=[];
-    await context.route('**/api/losses',route=>route.fulfill({json:{items:[],page:1,hasMore:false}}));
+    await context.route('**/api/cases',route=>route.fulfill({json:{items:[],page:1,hasMore:false}}));
     await context.route('**/api/map-config',route=>route.fulfill({json:{configured:true,styleUrl:'https://api.maptiler.com/maps/streets-v4/style.json?key=synthetic-web-key'}}));
     await context.route('https://api.maptiler.com/**',async route=>{
       const request=route.request(),url=new URL(request.url());

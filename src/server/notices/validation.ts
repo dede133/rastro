@@ -1,6 +1,6 @@
 import 'server-only';
 import { normalizeEvent, type EventInput } from '../model/time.ts';
-import { validatePosition, type LossInput, type Position } from '../model/losses.ts';
+import { validatePosition, type LossInput, type CaseInput, type Position } from '../model/cases.ts';
 import type { LossErrors } from '../../shared/losses.ts';
 
 export class NoticeValidationError extends Error {
@@ -26,6 +26,11 @@ export function parseLoss(value:unknown):LossInput {
   }
   if (Object.keys(fields).length) throw new NoticeValidationError(fields);
   return {species:(value.species as string).trim(),description:(value.description as string).trim(),position:position!,event:value.event as EventInput};
+}
+export function parseCase(value:unknown):CaseInput {
+  if (!isRecord(value) || !['loss','finding'].includes(value.kind as string)) throw new NoticeValidationError({kind:'Selecciona pérdida o hallazgo.'});
+  const {kind,...fields}=value;
+  return {...parseLoss(fields),kind:kind as CaseInput['kind']};
 }
 export function parseQuery(url:URL) {
   if ([...url.searchParams.keys()].some(key=>!['page','longitude','latitude','radius'].includes(key))) throw new NoticeValidationError({form:'Filtro no admitido.'});

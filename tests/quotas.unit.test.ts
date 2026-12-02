@@ -23,6 +23,8 @@ test('entrada HTTP: 429 real, sin confiar en cabeceras, y recuperación exacta d
   });
   try {
     assert.equal((await get('/api/losses')).status,200);
+    assert.equal((await get('/api/cases')).status,429);
+    assert.equal((await get('/api/cases/fixture/image','HEAD')).status,429);
     const blocked=await get('/avisos/fixture');assert.equal(blocked.status,429);assert.equal(blocked.retry,'3');assert.match(blocked.body,/Espera 3 segundos/);
     assert.equal((await get('/%61visos/fixture')).status,429);
     assert.equal((await get('/avisos/fixture','POST')).status,429);

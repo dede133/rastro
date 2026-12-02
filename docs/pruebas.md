@@ -90,3 +90,21 @@ retorno y sesión. Tampoco se ha validado la carga real de cartografía ni las
 restricciones de origen con una clave real de MapTiler. Tras configurar ambas
 integraciones localmente, se deben comprobar esos recorridos sin guardar sus
 credenciales en Git. Las pruebas automatizadas descritas utilizan fixtures.
+
+## Hallazgos y compatibilidad de pérdidas
+
+Las suites existentes incorporan publicación de hallazgos con/sin foto, autoría y
+estado inicial, cuatro precisiones temporales, validación, privacidad, visibilidad,
+consulta mixta, paginación e invariancia intracelda. Se comprueba que `/api/losses`
+no acepta el tipo en el cuerpo antiguo ni devuelve hallazgos o sus imágenes, y
+que `/api/cases` requiere un tipo permitido. Los presupuestos privados se verifican
+alternando servicios/rutas y tipos; las cuotas públicas se prueban mediante TCP
+real alternando prefijos y peticiones HEAD. La previsualización es compartida.
+
+La prueba de fotografías aplica primero 0001–0003, guarda una pérdida y una foto
+tratada real, y después aplica 0004 dos veces: compara todas sus filas y los bytes
+servidos. La recreación posterior conserva referencias y archivos, incluidos los
+hallazgos. El navegador verifica redirección a ficha de ambos tipos y hallazgo sin
+foto, errores, selección/retirada de imagen, consulta visitante, leyenda del mapa
+y ausencia de desbordamiento en móvil/escritorio. Las capturas son sintéticas y
+la cartografía no se configura en ese recorrido; no acreditan MapTiler real.

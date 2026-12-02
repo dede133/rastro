@@ -62,7 +62,7 @@ consentimiento y el retorno real desde Google requieren una comprobación manual
 
 La consulta pública selecciona explícitamente campos permitidos, excluye avisos
 ocultos y lista casos activos. Una ficha pública puede conservar su estado cerrado.
-Mapa y listado reciben la misma página de resultados, de hasta 25 pérdidas.
+Mapa y listado reciben la misma página de resultados, de hasta 25 casos de pérdida y hallazgo.
 MapLibre solicita la cartografía directamente a MapTiler con una clave web pública
 restringida por origen, manteniendo atribución y logotipo. Sin clave se conservan
 las zonas y la consulta, sin calles de referencia.
@@ -131,7 +131,7 @@ La limpieza manual simula por defecto y solo elimina con `--apply`, tras más de
 Solo reconoce UUID.webp de su subdirectorio; no sigue enlaces, no recorre otros
 directorios y no borra archivos ajenos ni imágenes de avisos ocultos/cerrados.
 
-GET/HEAD `/api/losses/{id}/image` comprueba aviso visible y referencia en cada
+GET/HEAD `/api/cases/{id}/image` comprueba aviso visible y referencia en cada
 petición; cerrado visible conserva foto. Ausente/oculto/sin foto da 404, sin
 excepción administrativa. Fallos de archivo/SQL dan error temporal genérico.
 No hay acceso estático, y se responde WebP con no-store/nosniff; se evita el
@@ -146,3 +146,27 @@ desplegar. El desarrollo local no acredita producción ni despliegue multiinstan
 
 Estas decisiones cubren partes de RF01–RF05, RF08–RF09 y RNF01–RNF04,
 RNF08–RNF09. No equivalen a una acreditación completa de todos los requisitos.
+
+## Casos de pérdida y hallazgo
+
+La migración 0004 amplía únicamente la restricción de tipo de `animal_case` a
+`loss`/`finding`, conservando el valor predeterminado `loss` y las filas existentes.
+Las migraciones 0001–0003 permanecen intactas. No hay tabla de custodia ni otro
+subtipo de aviso: ambos son casos activos, con autoría de sesión y visibilidad
+independiente. El lugar y momento corresponden al hecho, no al alojamiento actual
+ni a la publicación; se conserva el tratamiento existente de incertidumbre.
+
+`caseStore` comparte guardado transaccional y proyecciones públicas. `lossStore`
+es un adaptador interno de pérdidas. La entrada `/api/cases` requiere tipo
+explícito, mientras `/api/losses` conserva su cuerpo sin tipo y restringe consulta,
+detalle e imagen a pérdidas. La previsualización solo deriva una zona del punto;
+ambas rutas llaman al mismo servicio, sin aceptar datos adicionales de caso.
+Las rutas comparten presupuestos por acción/cuenta y la entrada Node protege
+GET/HEAD de ambos prefijos con el mismo presupuesto por conexión TCP observada.
+
+El formulario compartido mantiene fotografía opcional y validación existente;
+solo navega a `/avisos/{id}` después de recibir el guardado confirmado. La ficha,
+listado y GeoJSON público incluyen el tipo; pérdidas usan centros verdes llenos y
+hallazgos centros marrones huecos, con leyenda textual. La consulta conjunta mantiene
+25 resultados por página, orden y radio sobre centros públicos. No añade filtros
+avanzados, edición, cierre público ni las funcionalidades de tareas posteriores.

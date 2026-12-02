@@ -1,0 +1,130 @@
+import 'server-only';
+import { randomUUID } from 'node:crypto';
+import { and, eq, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import type { Pool,PoolClient } from 'pg';
+import { accounts, cases, notices, privateLocations, photos } from './schema.ts';
+import { normalizeEvent, type EventInput } from './time.ts';
+import type { PublicCase, PublicZone, CaseKind } from '../../shared/cases.ts';
+
+import type { Position } from '../../shared/cases.ts';
+export type { Position } from '../../shared/cases.ts';
+export type LossInput = { species: string; description: string; position: Position; event: EventInput };
+export type CaseInput = LossInput & {kind:CaseKind};
+export type Revisions = { publicRevision: number; privateRevision: number };
+
+function validText(value: string, max: number) {
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > max) throw new Error('Texto inválido.');
+  return value.trim();
+}
+export function validatePosition(position: Position) {
+  if (!position || !Number.isFinite(position.longitude) || !Number.isFinite(position.latitude)
+    || position.longitude < -180 || position.longitude > 180 || position.latitude < -90 || position.latitude > 90) throw new Error('Coordenadas inválidas.');
+}
+function point(position: Position) {
+  return sql`ST_SetSRID(ST_MakePoint(${position.longitude}, ${position.latitude}), 4326)`;
+}
+function validate(input: LossInput) {
+  validatePosition(input.position);
+  return { species: validText(input.species, 80), description: validText(input.description, 4000), ...normalizeEvent(input.event) };
+}
+function canonical(value: unknown): string {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, canonical(v)])));
+  return JSON.stringify(value);
+}
+
+const publicFields = sql`n.id, a.alias AS author_alias, c.kind AS case_kind, c.state,
+  n.species, n.description, n.event_kind, n.event_start::text, n.event_end::text,
+  n.event_end_inclusive, n.event_zone, n.event_source, n.cell_x, n.cell_y, true AS location_approximate, 1 AS grid_version,
+  ST_AsGeoJSON(ST_Transform(n.public_center,4326))::json AS center,
+  ST_AsGeoJSON(ST_Transform(ST_MakeEnvelope(n.cell_x*500.0,n.cell_y*500.0,(n.cell_x+1.0)*500,(n.cell_y+1.0)*500,25831),4326))::json AS cell,
+  n.public_revision, n.published_at::text, n.public_updated_at::text`;
+
+/** Operaciones de servidor; actorId debe proceder de la sesión verificada.
+ * No son un mecanismo para aceptar identidad del navegador.
+ */
+export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind) {
+  const db = drizzle(pool);
+  type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+  async function active(tx: Transaction, actorId: string) {
+    const [account] = await tx.select().from(accounts).where(eq(accounts.id, actorId)).for('share');
+    if (!account || account.state !== 'active') throw new Error('Cuenta no habilitada.');
+  }
+  async function projected(tx: Transaction, position: Position) {
+    const result = await tx.execute<{ cell: number[] }>(sql`SELECT rastro_cell(ST_Transform(${point(position)},25831)) AS cell`);
+    return { cellX: result.rows[0].cell[0], cellY: result.rows[0].cell[1] };
+  }
+  return {
+    async create(actorId: string, input: CaseInput, photo?:{storageKey:string;width:number;height:number;byteSize:number}) {
+      const data = validate(input);
+      if (!['loss','finding'].includes(input.kind) || (onlyKind && input.kind!==onlyKind)) throw new Error('Tipo de caso inválido.');
+      return db.transaction(async tx => {
+        await active(tx, actorId);
+        const cell = await projected(tx, input.position), id = randomUUID();
+        await tx.insert(notices).values({ id, authorId: actorId, ...data, ...cell });
+        await tx.insert(cases).values({ noticeId: id, kind:input.kind });
+        await tx.insert(privateLocations).values({ noticeId: id, position: point(input.position) });
+        if(photo)await tx.insert(photos).values({noticeId:id,...photo,format:'webp'});
+        return id; // La promesa de transacción resuelve después de COMMIT.
+      });
+    },
+    // Sustitución interna con autoría y revisiones; todavía sin interfaz pública.
+    async replace(actorId: string, id: string, expected: Revisions, input: LossInput) {
+      const data = validate(input);
+      return db.transaction(async tx => {
+        await active(tx, actorId);
+        const [before] = await tx.select().from(notices).where(eq(notices.id, id)).for('update');
+        const [caseRow] = await tx.select().from(cases).where(eq(cases.noticeId,id));
+        if (!before || before.authorId !== actorId || (onlyKind && caseRow?.kind!==onlyKind)) throw new Error('Recurso no autorizado.');
+        const [location] = await tx.select({ revision: privateLocations.privateRevision,
+          longitude: sql<number>`ST_X(${privateLocations.position})`, latitude: sql<number>`ST_Y(${privateLocations.position})`,
+        }).from(privateLocations).where(eq(privateLocations.noticeId, id));
+        if (before.publicRevision !== expected.publicRevision || location.revision !== expected.privateRevision) throw new Error('Revisión desactualizada.');
+        const cell = await projected(tx, input.position);
+        const publicChanged = before.species !== data.species || before.description !== data.description
+          || canonical(before.eventSource) !== canonical(data.eventSource) || before.cellX !== cell.cellX || before.cellY !== cell.cellY;
+        const privateChanged = location.longitude !== input.position.longitude || location.latitude !== input.position.latitude;
+        if (privateChanged) await tx.update(privateLocations).set({ position: point(input.position),
+          privateRevision: location.revision + 1, privateUpdatedAt: sql`clock_timestamp()` }).where(eq(privateLocations.noticeId, id));
+        if (publicChanged) await tx.update(notices).set({ ...data, ...cell,
+          publicRevision: before.publicRevision + 1, publicUpdatedAt: sql`clock_timestamp()` }).where(eq(notices.id, id));
+        return { publicRevision: before.publicRevision + Number(publicChanged), privateRevision: location.revision + Number(privateChanged) };
+      });
+    },
+    async readPublic(id: string) {
+      const result = await db.execute<PublicCase>(sql`SELECT ${publicFields} FROM notice n JOIN animal_case c ON c.notice_id=n.id
+        JOIN local_account a ON a.id=n.author_id WHERE n.id=${id} AND n.visibility='visible' ${onlyKind ? sql`AND c.kind=${onlyKind}` : sql``}`);
+      return result.rows[0] ?? null;
+    },
+    async previewLocation(position: Position) {
+      validatePosition(position);
+      const result=await db.execute<PublicZone>(sql`WITH p AS (
+        SELECT rastro_cell(ST_Transform(${point(position)},25831)) AS c
+      ) SELECT ST_AsGeoJSON(ST_Transform(ST_SetSRID(ST_MakePoint((c[1]+0.5)*500,(c[2]+0.5)*500),25831),4326))::json AS center,
+        ST_AsGeoJSON(ST_Transform(ST_MakeEnvelope(c[1]*500.0,c[2]*500.0,(c[1]+1.0)*500,(c[2]+1.0)*500,25831),4326))::json AS cell FROM p`);
+      return result.rows[0];
+    },
+    async listPublic(page: number, origin?: Position, radius?: number) {
+      if (!Number.isSafeInteger(page) || page<1 || page>10000) throw new Error('Página inválida.');
+      if (origin) { validatePosition(origin); if (radius===undefined || !Number.isFinite(radius) || radius<=0) throw new Error('Radio inválido.'); }
+      const spatial=origin ? sql`AND ST_DWithin(n.public_center,ST_Transform(${point(origin)},25831),${radius})` : sql``;
+      const distance=origin ? sql`ST_Distance(n.public_center,ST_Transform(${point(origin)},25831)),` : sql``;
+      const result=await db.execute<PublicCase>(sql`SELECT ${publicFields} FROM notice n JOIN animal_case c ON c.notice_id=n.id
+        JOIN local_account a ON a.id=n.author_id WHERE n.visibility='visible' AND c.state='active' ${onlyKind ? sql`AND c.kind=${onlyKind}` : sql``} ${spatial}
+        ORDER BY ${distance} n.published_at DESC,n.id LIMIT 26 OFFSET ${(page-1)*25}`);
+      return {items:result.rows.slice(0,25),page,hasMore:result.rows.length>25};
+    },
+    async readOwnPosition(actorId: string, id: string) {
+      return db.transaction(async tx => {
+        await active(tx, actorId);
+        const [own] = await tx.select({ longitude: sql<number>`ST_X(${privateLocations.position})`,
+          latitude: sql<number>`ST_Y(${privateLocations.position})`, privateRevision: privateLocations.privateRevision,
+          privateUpdatedAt: privateLocations.privateUpdatedAt,
+        }).from(privateLocations).innerJoin(notices, eq(notices.id, privateLocations.noticeId))
+          .where(and(eq(notices.id, id), eq(notices.authorId, actorId)));
+        if (!own) throw new Error('Recurso no autorizado.');
+        return own;
+      });
+    },
+  };
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseLoss,parseQuery,NoticeValidationError } from '../src/server/notices/validation.ts';
+import { parseCase,parseLoss,parseQuery,NoticeValidationError } from '../src/server/notices/validation.ts';
 import { createNoticeLimits,LimitError } from '../src/server/notices/limits.ts';
 import { mapConfig } from '../src/server/maps.ts';
 import { mapFailureMessage } from '../src/shared/maps.ts';
@@ -29,4 +29,11 @@ test('MapTiler: configuración web explícita, acceso directo y errores sin dato
   assert(!JSON.stringify(config).includes('private-'));
   for(const status of [401,403,404,429,500,undefined]) {const message=mapFailureMessage(status);assert(!message.includes(key));assert(!message.includes('http'));}
   assert.match(mapFailureMessage(403),/orígenes/);assert.match(mapFailureMessage(429),/límite/);
+});
+
+test('casos: tipo explícito, hallazgo sin custodia y pérdidas antiguas sin ampliación de contrato',()=>{
+  for(const kind of ['loss','finding'])assert.equal(parseCase({...draft,kind}).kind,kind);
+  for(const kind of [undefined,'sighting','',null])assert.throws(()=>parseCase({...draft,kind}),NoticeValidationError);
+  for(const extra of [{authorId:'forged'},{state:'closed'},{custody:true}])assert.throws(()=>parseCase({...draft,kind:'finding',...extra}),NoticeValidationError);
+  assert.throws(()=>parseLoss({...draft,kind:'finding'}),NoticeValidationError);
 });

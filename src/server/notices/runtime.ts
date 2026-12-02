@@ -1,5 +1,8 @@
 import 'server-only';
 import { getDatabase } from '../db.ts';
 import { getAuth } from '../auth/auth.ts';
+import { noticeLimits } from './limits.ts';
 import { noticeHttp } from './http.ts';
 export function getNoticeHttp() {return noticeHttp(getDatabase(),getAuth);}
+
+export function getCaseHttp() {return noticeHttp(getDatabase(),getAuth,noticeLimits(),'cases');}

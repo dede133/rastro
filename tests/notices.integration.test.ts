@@ -6,6 +6,9 @@ import { makeSignature } from 'better-auth/crypto';
 import { chromium,type Page } from 'playwright-core';
 import { createAuth } from '../src/server/auth/auth.ts';
 import { authAccess } from '../src/server/auth/access.ts';
+import { noticeHttp } from '../src/server/notices/http.ts';
+import { createNoticeLimits } from '../src/server/notices/limits.ts';
+import { caseStore } from '../src/server/model/cases.ts';
 import { lossStore } from '../src/server/model/losses.ts';
 import { migrate } from '../src/server/model/migrate.ts';
 import type { PublicLoss } from '../src/shared/losses.ts';
@@ -174,8 +177,9 @@ test('RAS-004: publicación y consulta reales en recursos aislados; sesiones sin
         assert.equal(await page.locator('[aria-invalid="true"]').count(),0);
 
         await page.getByRole('button',{name:'Publicar pérdida',exact:true}).click();
-        await page.getByRole('heading',{name:'Pérdida publicada',exact:true}).waitFor();
-        const href=await page.getByRole('link',{name:'Ver aviso público'}).getAttribute('href');assert(href);
+        await page.waitForURL('**/avisos/**');
+        await page.getByRole('heading',{name:'Pérdida · Gato',exact:true}).waitFor();
+        const href=new URL(page.url()).pathname;
         const guest=await browser.newContext({viewport:{width:1280,height:720}}),publicPage=await guest.newPage();
         await publicPage.goto(browserBase+href);await publicPage.getByRole('heading',{name:'Pérdida · Gato',exact:true}).waitFor();
         assert(!(await publicPage.content()).includes('2.180012345'));
@@ -197,6 +201,54 @@ test('RAS-004: publicación y consulta reales en recursos aislados; sesiones sin
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
         await context.close();await guest.close();
       }finally{await browser.close();}
+    });
+    await t.test('hallazgos: tipo/autor/estado, precisiones, validación, privacidad y consulta conjunta',async()=>{
+      const storeCases=caseStore(pool),ids:string[]=[];
+      const events=[{kind:'unknown'},{kind:'exact',at:{local:'2026-11-20T12:00:01.123'}},{kind:'approximate',day:'2026-03-29'},
+        {kind:'approximate',start:{local:'2026-10-25T02:45',offset:'+02:00'},end:{local:'2026-10-25T02:15',offset:'+01:00'}}];
+      const before=await count();
+      assert.equal((await request('/api/cases',{...draft,kind:'finding'})).status,401);
+      const untrusted=await fetch(base+'/api/cases',{method:'POST',headers:{...Object.fromEntries(owner.headers),origin:'https://invalid.example','content-type':'application/json'},body:JSON.stringify({...draft,kind:'finding'})});assert.equal(untrusted.status,403);
+      for(const invalid of [{...draft},{...draft,kind:'sighting'},{...draft,kind:'finding',species:''},{...draft,kind:'finding',description:''},{...draft,kind:'finding',position:{latitude:91,longitude:2}},{...draft,kind:'finding',event:{kind:'approximate',start:{local:'2026-11-20T13:00'},end:{local:'2026-11-20T12:00'}}},{...draft,kind:'finding',authorId:other.local.id}])assert.equal((await request('/api/cases',invalid,owner.headers)).status,400);
+      assert.equal((await request('/api/losses',{...draft,kind:'finding'},owner.headers)).status,400);assert.equal(await count(),before);
+      for(const event of events){
+        const response=await request('/api/cases',{...draft,kind:'finding',event},owner.headers);assert.equal(response.status,201);const {id}=await response.json();ids.push(id);
+        const row=(await pool.query('SELECT n.author_id,c.kind,c.state,c.closed_at FROM notice n JOIN animal_case c ON c.notice_id=n.id WHERE n.id=$1',[id])).rows[0];assert.deepEqual(row,{author_id:owner.local.id,kind:'finding',state:'active',closed_at:null});
+        const notice=await (await request('/api/cases/'+id)).json();assert.deepEqual(Object.keys(notice).sort(),publicKeys);assert.equal(notice.case_kind,'finding');assert.deepEqual(notice.event_source,{...event,zone:'Europe/Madrid'});
+        const serialized=JSON.stringify(notice);for(const forbidden of [String(draft.position.longitude),String(draft.position.latitude),owner.local.id,owner.user.email,'private_revision'])assert(!serialized.includes(forbidden));
+        assert.deepEqual(await (await request('/api/cases/'+id,undefined,other.headers)).json(),notice);
+        assert.equal((await request('/api/losses/'+id)).status,404);assert.equal((await request('/api/losses/'+id+'/image')).status,404);
+        await assert.rejects(storeCases.readOwnPosition(other.local.id,id));
+      }
+      const found=await storeCases.readPublic(ids[0]);assert(found);
+      const [longitude,latitude]=found.center.coordinates;
+      const query=`?longitude=${longitude}&latitude=${latitude}&radius=0.1`;
+      const all=await (await request('/api/cases'+query)).json();assert(all.items.some((n:PublicLoss)=>n.case_kind==='loss'));assert(all.items.some((n:PublicLoss)=>n.id===ids[0]));
+      const losses=await (await request('/api/losses'+query)).json();assert(losses.items.every((n:PublicLoss)=>n.case_kind==='loss'));
+      assert(!(await (await request(`/api/cases?longitude=${draft.position.longitude}&latitude=${draft.position.latitude}&radius=0.1`)).json()).items.some((n:PublicLoss)=>n.id===ids[0]));
+      const own=await storeCases.readOwnPosition(owner.local.id,ids[0]);
+      const alternate=(await pool.query('SELECT ST_AsGeoJSON(ST_Transform(ST_SetSRID(ST_MakePoint((cell_x+0.99)*500,(cell_y+0.5)*500),25831),4326))::json p FROM notice WHERE id=$1',[ids[0]])).rows[0].p.coordinates;
+      await storeCases.replace(owner.local.id,ids[0],{publicRevision:found.public_revision,privateRevision:own.privateRevision},{...draft,position:{longitude:alternate[0],latitude:alternate[1]}});assert.deepEqual(await storeCases.readPublic(ids[0]),found);
+      await pool.query("UPDATE animal_case SET state='closed',closed_at=now() WHERE notice_id=$1",[ids[1]]);assert.equal((await (await request('/api/cases/'+ids[1])).json()).state,'closed');
+      await pool.query("UPDATE notice SET visibility='hidden' WHERE id=$1",[ids[2]]);assert.equal((await request('/api/cases/'+ids[2])).status,404);assert.equal((await fetch(base+'/avisos/'+ids[2])).status,404);
+      const listed=await (await request('/api/cases')).json();assert(!listed.items.some((n:PublicLoss)=>[ids[1],ids[2]].includes(n.id)));
+      const more:string[]=[];try{
+        for(let i=0;i<26;i++)more.push(await storeCases.create(owner.local.id,{...draft,kind:i%2?'loss':'finding',description:'Paginación mixta '+i}));
+        const first=await (await request('/api/cases')).json(),second=await (await request('/api/cases?page=2')).json();assert.equal(first.items.length,25);assert(first.hasMore);assert(second.items.length>0);assert.equal(new Set([...first.items,...second.items].map((n:PublicLoss)=>n.id)).size,first.items.length+second.items.length);
+      }finally{await pool.query("UPDATE notice SET visibility='hidden' WHERE id=ANY($1::uuid[])",[more]);}
+      const counts=await count();await pool.query("UPDATE local_account SET state='suspended' WHERE id=$1",[owner.local.id]);
+      assert.equal((await request('/api/cases',{...draft,kind:'finding'},owner.headers)).status,403);assert.equal(await count(),counts);await pool.query("UPDATE local_account SET state='active' WHERE id=$1",[owner.local.id]);
+    });
+    await t.test('presupuestos privados compartidos entre tipos y adaptadores; recuperación',async()=>{
+      // Separate synthetic session after the suspension test revoked the first one.
+      const actor=await fixture('shared-budgets');let now=0;
+      const limit=createNoticeLimits({RASTRO_PUBLISH_LIMIT:'2',RASTRO_PREVIEW_LIMIT:'2',RASTRO_RATE_WINDOW_SECONDS:'3'},()=>now);
+      const cases=noticeHttp(pool,auth,limit,'cases'),losses=noticeHttp(pool,auth,limit);
+      const req=(data:unknown)=>new Request('http://localhost:3000/api/cases',{method:'POST',headers:{...Object.fromEntries(actor.headers),origin:'http://localhost:3000','content-type':'application/json'},body:JSON.stringify(data)});
+      assert.equal((await cases.publish(req({...draft,kind:'finding'}))).status,201);assert.equal((await losses.publish(req(draft))).status,201);
+      const before=await count();assert.equal((await cases.publish(req({...draft,kind:'loss'}))).status,429);assert.equal((await losses.publish(req(draft))).status,429);assert.equal(await count(),before);
+      assert.equal((await cases.preview(req({position:draft.position}))).status,200);assert.equal((await losses.preview(req({position:draft.position}))).status,200);assert.equal((await cases.preview(req({position:draft.position}))).status,429);
+      now=3000;assert.equal((await cases.publish(req({...draft,kind:'finding'}))).status,201);assert.equal((await losses.preview(req({position:draft.position}))).status,200);
     });
   }finally{await pool.end();}
 });

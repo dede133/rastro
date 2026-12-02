@@ -20,7 +20,7 @@ async function boundedBody(request:Request) {
   }finally{request.signal.removeEventListener('abort',abort);clearTimeout(timer);await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
 
-export async function photoSubmission(request:Request) {
+export async function photoSubmission<T = ReturnType<typeof parseLoss>>(request:Request,parse:(value:unknown)=>T=parseLoss as (value:unknown)=>T) {
   assertPhotoActive(request.signal);
   const type=request.headers.get('content-type')??'';
   const match=/^multipart\/form-data;\s*boundary=(?:"([^"\r\n]{1,70})"|([^;\s]{1,70}))\s*$/i.exec(type);
@@ -63,7 +63,7 @@ export async function photoSubmission(request:Request) {
   if(typeof payload!=='string'||(photo!==null&&!(photo instanceof File)))throw new PhotoError('Formulario con fotografía no válido.');
   if(Buffer.byteLength(payload,'utf8')>JSON_BYTES)throw new PhotoError('Los datos del aviso superan 24 KiB.',413);
   let value:unknown;try{value=JSON.parse(payload);}catch{throw new PhotoError('No se han podido leer los datos del aviso.');}
-  const input=parseLoss(value);
+  const input=parse(value);
   if(photo&&(!photo.size||photo.size>PHOTO_BYTES))throw new PhotoError('La fotografía debe ocupar entre 1 y 10.000.000 bytes.',413);
   const bytes=photo?Buffer.from(await photo.arrayBuffer()):null;
   assertPhotoActive(request.signal);

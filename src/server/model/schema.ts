@@ -1,6 +1,7 @@
 import 'server-only';
 import { sql } from 'drizzle-orm';
 import { customType, integer, jsonb, pgTable, text, timestamp, uuid, boolean } from 'drizzle-orm/pg-core';
+import type { CaseKind } from '../../shared/cases.ts';
 import type { EventInput } from './time.ts';
 
 // SQL versionado es la fuente de restricciones, índices, columnas generadas y FK diferidas.
@@ -30,7 +31,7 @@ export const notices = pgTable('notice', {
 });
 export const cases = pgTable('animal_case', {
   noticeId: uuid('notice_id').primaryKey().references(() => notices.id),
-  kind: text('kind').notNull().default('loss'), state: text('state').notNull().default('active'),
+  kind: text('kind').$type<CaseKind>().notNull().default('loss'), state: text('state').notNull().default('active'),
   closedAt: instant('closed_at'),
 });
 export const photos = pgTable('notice_photo', {

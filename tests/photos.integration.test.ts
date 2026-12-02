@@ -5,8 +5,10 @@ import { request as httpRequest } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
-import { readFile,readdir,writeFile,utimes,symlink,unlink,chmod,lstat } from 'node:fs/promises';
+import { mkdtemp,copyFile,rmdir,readFile,readdir,writeFile,utimes,symlink,unlink,chmod,lstat } from 'node:fs/promises';
 import path from 'node:path';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { Pool,type PoolClient } from 'pg';
 import sharp from 'sharp';
 import { makeSignature } from 'better-auth/crypto';
@@ -46,13 +48,22 @@ function faultPool(mode:'before'|'after'|'unavailable'|'pause',wait?:()=>Promise
 }
 test('fotografías: HTTP, SQL, disco, limpieza y persistencia en Docker aislado',async t=>{
   try{
-    await migrate(pool);const owner=await createTestAccount(pool,'Autor de fotografía');
+    const previous=await mkdtemp(path.join(tmpdir(),'rastro-finding-upgrade-'));
+    try{
+      for(const file of ['0001_ras002.sql','0002_ras003_auth.sql','0003_notice_photo.sql'])await copyFile('migrations/'+file,path.join(previous,file));
+      await migrate(pool,pathToFileURL(previous+path.sep));
+    }finally{for(const file of ['0001_ras002.sql','0002_ras003_auth.sql','0003_notice_photo.sql'])await unlink(path.join(previous,file));await rmdir(previous);}
+    const owner=await createTestAccount(pool,'Autor de fotografía');
     const input=await sharp({create:{width:800,height:400,channels:3,background:'#315d47'}}).jpeg().withExif({IFD0:{Artist:'PRIVATE-EXIF'},IFD3:{GPSLatitudeRef:'N',GPSLatitude:'41/1 0/1 0/1'}}).toBuffer();
     const treated=await withPhotoProcessing(process=>process(input));
     let id='';
     await t.test('nueva migración y pérdida anterior conservada; una imagen por aviso',async()=>{
       const without=await lossStore(pool).create(owner,draft);assert.equal((await photoResponse(pool,without)).status,404);
       id=await publishPhoto(pool,owner,draft,treated);
+      const before=(await pool.query('SELECT to_jsonb(n) n,to_jsonb(c) c,to_jsonb(p) p,to_jsonb(f) f FROM notice n JOIN animal_case c ON c.notice_id=n.id JOIN private_location p ON p.notice_id=n.id JOIN notice_photo f ON f.notice_id=n.id WHERE n.id=$1',[id])).rows[0];
+      await migrate(pool);await migrate(pool);
+      assert.equal((await pool.query('SELECT count(*)::int n FROM rastro_migration')).rows[0].n,4);
+      const after=(await pool.query('SELECT to_jsonb(n) n,to_jsonb(c) c,to_jsonb(p) p,to_jsonb(f) f FROM notice n JOIN animal_case c ON c.notice_id=n.id JOIN private_location p ON p.notice_id=n.id JOIN notice_photo f ON f.notice_id=n.id WHERE n.id=$1',[id])).rows[0];assert.deepEqual(after,before);
       const row=(await pool.query('SELECT * FROM notice_photo WHERE notice_id=$1',[id])).rows[0];
       await assert.rejects(pool.query('INSERT INTO notice_photo SELECT * FROM notice_photo WHERE notice_id=$1',[id]),{code:'23505'});
       assert.equal(row.format,'webp');assert.equal(row.width,800);assert.equal(row.height,400);
@@ -103,6 +114,23 @@ test('fotografías: HTTP, SQL, disco, limpieza y persistencia en Docker aislado'
       assert.equal((await fetch('http://127.0.0.1:3000/api/losses/'+randomUUID()+'/image')).status,404);
       await pool.query("UPDATE local_account SET state='suspended' WHERE id=(SELECT author_id FROM notice WHERE id=$1)",[httpId]);
       assert.equal((await post({cookie,origin:'http://localhost:3000'})).status,403);
+    });
+    await t.test('hallazgo con foto: multipart, tipo, rutas exclusivas y visibilidad',async()=>{
+      const auth=createAuth(pool,{BETTER_AUTH_SECRET:process.env.BETTER_AUTH_SECRET}),ctx=await auth.$context;
+      const user=await ctx.internalAdapter.createUser({name:'Finding synthetic',email:'finding-photo@example.test',emailVerified:true},{method:'oauth',oauth:{providerId:'google'}});
+      await ctx.internalAdapter.createAccount({userId:user.id,providerId:'google',accountId:'finding-photo'});const session=await ctx.internalAdapter.createSession(user.id,false);assert(session);
+      const cookie=ctx.authCookies.sessionToken.name+'='+encodeURIComponent(session.token+'.'+await makeSignature(session.token,process.env.BETTER_AUTH_SECRET!));
+      const form=(bad=false)=>{const f=new FormData();f.set('payload',JSON.stringify({...draft,kind:'finding'}));f.set('photo',new Blob([new Uint8Array(bad?Buffer.from('bad'):input)]),'finding.jpg');return f;};
+      const before=await count();assert.equal((await fetch('http://127.0.0.1:3000/api/cases',{method:'POST',headers:{cookie,origin:'http://localhost:3000'},body:form(true)})).status,400);assert.equal(await count(),before);
+      const response=await fetch('http://127.0.0.1:3000/api/cases',{method:'POST',headers:{cookie,origin:'http://localhost:3000'},body:form()});assert.equal(response.status,201);const {id}=await response.json();
+      const get=(route:string,method='GET')=>fetch('http://127.0.0.1:3000'+route,{method});
+      assert.equal((await (await get('/api/cases/'+id)).json()).case_kind,'finding');
+      const image=await get('/api/cases/'+id+'/image');assert.equal(image.status,200);const metadata=await sharp(Buffer.from(await image.arrayBuffer())).metadata();assert.equal(metadata.exif,undefined);
+      assert.equal((await get('/api/cases/'+id+'/image','HEAD')).status,200);
+      for(const method of ['GET','HEAD'])assert.equal((await get('/api/losses/'+id+'/image',method)).status,404);
+      assert.equal((await get('/api/losses/'+id)).status,404);
+      await pool.query("UPDATE animal_case SET state='closed',closed_at=now() WHERE notice_id=$1",[id]);assert.equal((await get('/api/cases/'+id+'/image')).status,200);
+      await pool.query("UPDATE notice SET visibility='hidden' WHERE id=$1",[id]);for(const method of ['GET','HEAD'])assert.equal((await get('/api/cases/'+id+'/image',method)).status,404);
     });
     await t.test('disco no escribible y fallo SQL no confirman ni dejan filas/archivos parciales',async()=>{
       const before=await count(),original=await files();await chmod(folder,0o500);

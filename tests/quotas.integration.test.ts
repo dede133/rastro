@@ -23,11 +23,12 @@ test('cuotas públicas en Next real: socket, ficha HTTP 429 y recuperación; dat
     const id=await store.create(author,{species:'Perro',description:'Aviso sintético para cuotas',position:{longitude:2.18,latitude:41.38},event:{kind:'unknown'}});
     // Compilar en desarrollo desde otro origen antes de medir ventanas cortas.
     assert.equal((await get('/api/losses','127.0.0.100')).status,200);
+    assert.equal((await get('/api/cases','127.0.0.101')).status,200);
     assert.equal((await get('/avisos/'+id,'127.0.0.100')).status,200);
     const before=(await pool.query('SELECT count(*)::int n FROM notice')).rows[0].n;
     await t.test('agotar A no bloquea B con el mismo HTTP Origin; cabeceras falsas no cambian A',async()=>{
       assert.equal((await get('/api/losses','127.0.0.21')).status,200);
-      assert.equal((await get('/api/losses','127.0.0.21')).status,200);
+      assert.equal((await get('/api/cases','127.0.0.21')).status,200);
       const blocked=await get('/api/losses','127.0.0.21',{origin:'https://another.example','x-forwarded-for':'127.0.0.22','x-real-ip':'127.0.0.22',forwarded:'for=127.0.0.22'});
       assert.equal(blocked.status,429);assert(Number(blocked.retry)>0);
       assert.equal((await get('/api/losses','127.0.0.22')).status,200);
@@ -40,6 +41,8 @@ test('cuotas públicas en Next real: socket, ficha HTTP 429 y recuperación; dat
       assert.equal((await get('/avisos/'+id+'?_rsc=synthetic','127.0.0.31',{rsc:'1'})).status,429);
       assert.equal((await get('/api/losses/'+id+'/image','127.0.0.31')).status,429);
       assert.equal((await get('/api/losses/'+id+'/image','127.0.0.31',{},'HEAD')).status,429);
+      assert.equal((await get('/api/cases/'+id,'127.0.0.31')).status,429);
+      assert.equal((await get('/api/cases/'+id+'/image','127.0.0.31',{},'HEAD')).status,429);
       const head=await get('/avisos/'+id,'127.0.0.31',{},'HEAD');assert.equal(head.status,429);assert(head.retry);assert.equal(head.body,'');
       assert.equal((await get('/avisos/'+id,'127.0.0.32')).status,200);
     });
