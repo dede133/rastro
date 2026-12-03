@@ -168,3 +168,20 @@ visitantes y otras cuentas no reciben la acción de editar y que la posición no
 aparece en HTML público. Las regresiones de casos y publicación/consulta existentes
 verifican compatibilidad. Son pruebas sintéticas; no acreditan Google/MapTiler
 reales, aceptación humana, usabilidad RNF06 ni rendimiento RNF07.
+
+
+## RAS-006: filtros públicos y copia
+
+`npm run test:search:unit` comprueba parámetros, combinación, intervalos y cambios
+horarios sin ampliar el contrato de pérdidas. `npm run test:search` usa Docker
+aisladamente: tipos/especie completa parametrizada, conservación del texto, rechazo
+de parciales, límites temporales inclusivos/exclusivos, días de 23/25 horas,
+desconocidos, tiempo del hecho, radio público e invariancia intracelda, ocultos,
+casos cerrados, orden estable y páginas de 25. No depende de proveedores reales.
+
+Chromium recorre filtros/restablecimiento/paginación y errores a 360 × 800 y
+1280 × 720, con mapa y listado sobre la misma selección. Una respuesta anterior
+se resuelve después de la nueva ignorando la cancelación para comprobar la secuencia.
+La copia usa Clipboard simulado para confirmar URL sin query/hash, denegación y
+API ausente con alternativa manual; no modifica el portapapeles del usuario.
+Las capturas y sesiones son sintéticas y no acreditan aceptación humana ni RNF06/07.

@@ -2,6 +2,7 @@ import 'server-only';
 import { normalizeEvent, type EventInput } from '../model/time.ts';
 import { validatePosition, type LossInput, type CaseInput, type Position, type SightingInput } from '../model/cases.ts';
 import type { LossErrors } from '../../shared/losses.ts';
+import { searchInterval,type PublicSearchFilters } from '../model/search.ts';
 
 export class NoticeValidationError extends Error {
   readonly fields:LossErrors;
@@ -45,16 +46,37 @@ export function parseRevisions(value:unknown) {
     throw new NoticeValidationError({form:'Falta una revisión válida. Vuelve a abrir el aviso.'});
   return {publicRevision:Number(value.publicRevision),privateRevision:Number(value.privateRevision)};
 }
-export function parseQuery(url:URL) {
-  if ([...url.searchParams.keys()].some(key=>!['page','longitude','latitude','radius'].includes(key))) throw new NoticeValidationError({form:'Filtro no admitido.'});
+export function parseQuery(url:URL,extended=false):{page:number;origin?:Position;radius?:number;filters?:PublicSearchFilters} {
+  const extra=['kind','species','from','to','zone','fromOffset','toOffset'];
+  if ([...url.searchParams.keys()].some(key=>!['page','longitude','latitude','radius',...(extended?extra:[])].includes(key))) throw new NoticeValidationError({form:'Filtro no admitido.'});
+  const filters:PublicSearchFilters={};
+  if(extended){
+    if(extra.some(key=>url.searchParams.getAll(key).length>1))throw new NoticeValidationError({form:'No repitas los parámetros de filtro.'});
+    if(url.searchParams.has('kind')){
+      const kind=url.searchParams.get('kind')!;
+      if(!['loss','finding','sighting'].includes(kind))throw new NoticeValidationError({form:'Selecciona un tipo de aviso válido.'});
+      filters.kind=kind as PublicSearchFilters['kind'];
+    }
+    if(url.searchParams.has('species')){
+      const species=url.searchParams.get('species')!.trim();
+      if(!species||species.length>80)throw new NoticeValidationError({form:'Indica una especie de entre 1 y 80 caracteres o retira ese filtro.'});
+      filters.species=species;
+    }
+    if(['from','to','zone','fromOffset','toOffset'].some(key=>url.searchParams.has(key))){
+      try{
+        filters.interval=searchInterval(url.searchParams.get('from')??'',url.searchParams.get('to')??'',url.searchParams.get('zone')??undefined,url.searchParams.get('fromOffset')??undefined,url.searchParams.get('toOffset')??undefined);
+      }catch{throw new NoticeValidationError({form:'Revisa inicio, final y zona horaria del filtro. Indica ambos extremos en orden; las horas repetidas requieren un desfase UTC válido.'});}
+    }
+  }
   const page=Number(url.searchParams.get('page') ?? '1');
   if (!Number.isSafeInteger(page) || page<1 || page>10000) throw new NoticeValidationError({form:'Página no válida.'});
   const keys=['longitude','latitude','radius'];
-  if (!keys.some(key=>url.searchParams.has(key))) return {page};
+  const selection=Object.keys(filters).length?{filters}:{};
+  if (!keys.some(key=>url.searchParams.has(key))) return {page,...selection};
   if (keys.some(key=>!url.searchParams.get(key)?.trim())) throw new NoticeValidationError({form:'Para buscar por radio, indica latitud, longitud y un radio positivo en metros.'});
   const origin=parsePosition({longitude:Number(url.searchParams.get('longitude')),latitude:Number(url.searchParams.get('latitude'))});
   const radius=Number(url.searchParams.get('radius'));
   if (!Number.isFinite(radius) || radius<=0) throw new NoticeValidationError({form:'El radio debe ser un número positivo en metros.'});
-  return {page,origin,radius};
+  return {page,origin,radius,...selection};
 }
 export const isNoticeId=(value:string)=>/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value);

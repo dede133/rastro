@@ -5,6 +5,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool,PoolClient } from 'pg';
 import { accounts, cases, notices, privateLocations, photos, sightings } from './schema.ts';
 import { normalizeEvent, type EventInput } from './time.ts';
+import { validateSearchFilters,type PublicSearchFilters } from './search.ts';
 import type { PublicCase, PublicZone, CaseKind } from '../../shared/cases.ts';
 
 import type { Position } from '../../shared/cases.ts';
@@ -169,13 +170,20 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind, editableSub
         ST_AsGeoJSON(ST_Transform(ST_MakeEnvelope(c[1]*500.0,c[2]*500.0,(c[1]+1.0)*500,(c[2]+1.0)*500,25831),4326))::json AS cell FROM p`);
       return result.rows[0];
     },
-    async listPublic(page: number, origin?: Position, radius?: number) {
+    async listPublic(page: number, origin?: Position, radius?: number,filters:PublicSearchFilters={}) {
+      validateSearchFilters(filters);
       if (!Number.isSafeInteger(page) || page<1 || page>10000) throw new Error('Página inválida.');
       if (origin) { validatePosition(origin); if (radius===undefined || !Number.isFinite(radius) || radius<=0) throw new Error('Radio inválido.'); }
       const spatial=origin ? sql`AND ST_DWithin(n.public_center,ST_Transform(${point(origin)},25831),${radius})` : sql``;
       const distance=origin ? sql`ST_Distance(n.public_center,ST_Transform(${point(origin)},25831)),` : sql``;
+      const kind=filters.kind?sql`AND COALESCE(c.kind,'sighting')=${filters.kind}`:sql``;
+      const species=filters.species?sql`AND lower(btrim(n.species))=lower(btrim(${filters.species}))`:sql``;
+      // Filtro cerrado; el final de un día aproximado almacenado es exclusivo.
+      // Los desconocidos (extremos nulos) no satisfacen un filtro de fecha activo.
+      const temporal=filters.interval?sql`AND n.event_start<=${filters.interval.end}::timestamptz
+        AND (n.event_end>${filters.interval.start}::timestamptz OR (n.event_end=${filters.interval.start}::timestamptz AND n.event_end_inclusive))`:sql``;
       const result=await db.execute<PublicCase>(sql`SELECT ${publicFields} ${onlyKind?sql``:linkedField} FROM notice n LEFT JOIN animal_case c ON c.notice_id=n.id
-        JOIN local_account a ON a.id=n.author_id WHERE n.visibility='visible' AND (c.state='active' OR n.kind='sighting') ${onlyKind ? sql`AND c.kind=${onlyKind}` : sql``} ${spatial}
+        JOIN local_account a ON a.id=n.author_id WHERE n.visibility='visible' AND (c.state='active' OR n.kind='sighting') ${onlyKind ? sql`AND c.kind=${onlyKind}` : sql``} ${spatial} ${kind} ${species} ${temporal}
         ORDER BY ${distance} n.published_at DESC,n.id LIMIT 26 OFFSET ${(page-1)*25}`);
       return {items:result.rows.slice(0,25).map(publicNotice),page,hasMore:result.rows.length>25};
     },

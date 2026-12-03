@@ -264,3 +264,35 @@ foto y vínculo. No se consulta ni escribe el caso vinculado para editar: su cie
 u ocultación no impide corregir el avistamiento y no cambia su relación almacenada.
 La proyección pública sigue omitiendo enlaces a casos ocultos. No hay cierre ni
 reapertura de avistamientos. No se requieren cambios de esquema ni migraciones.
+
+
+## RAS-006: consulta combinada y enlace público
+
+`/api/cases` amplía solo la lectura de listado con tipo, especie e intervalo del
+hecho/observación. `/api/losses` mantiene su lista de parámetros y forma de respuesta.
+Los filtros nuevos se validan en servidor, rechazando parámetros ambiguos o inválidos;
+la conversión temporal reutiliza `normalizeEvent`, zona IANA y resolución explícita
+de horas repetidas. El filtro permite extremos iguales (un instante), y sus extremos
+son inclusivos. SQL aplica solapamiento respetando `event_end_inclusive`; extremos
+nulos no satisfacen un filtro de fecha. Publicación/actualización no sustituyen al hecho.
+
+Concreción de RF10 autorizada: `lower(btrim(species))` coincide con el texto completo
+del filtro normalizado del mismo modo, mediante SQL parametrizado. No se altera
+texto almacenado ni se incorporan taxonomías, sinónimos o coincidencias parciales.
+La regla es común a pérdida/hallazgo/avistamiento.
+
+Se conservan visibilidad, casos activos, avistamientos visibles, 25 resultados por
+página y orden existente: distancia a centro público si hay radio, publicación
+descendente e identificador ascendente. Distancias y filtro espacial solo usan
+`public_center`, nunca posición privada. No se requieren migraciones ni índices
+nuevos para este alcance; no se acredita rendimiento objetivo sin medir RNF07.
+
+Listado y mapa reciben la misma respuesta. Al aplicar/restablecer filtros se vuelve
+a página 1. Se cancela la petición anterior y además se comprueba su secuencia;
+respuestas antiguas no pueden sobrescribir resultados. Mientras se carga o ante
+error no se muestran datos del filtro anterior. Reintentar usa la última consulta.
+
+La acción de ficha copia únicamente `/avisos/{id}` en el origen actual. No conserva
+query/hash ni usa servicios externos. Solo confirma tras resolver Clipboard.writeText;
+fallo o API ausente presenta el enlace de solo lectura y seleccionable. Fichas
+ocultas no se renderizan; casos cerrados visibles conservan su enlace público.

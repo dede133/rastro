@@ -102,7 +102,7 @@ export function noticeHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=noti
       } catch(error) {return noticeFailure(error);}
     },
     async list(request:Request) {
-      try {const query=parseQuery(new URL(request.url));return Response.json(await store.listPublic(query.page,query.origin,query.radius),{headers:headers()});}
+      try {const query=parseQuery(new URL(request.url),scope==='cases');return Response.json(await store.listPublic(query.page,query.origin,query.radius,query.filters),{headers:headers()});}
       catch(error) {return noticeFailure(error);}
     },
     async linked(request:Request,id:string) {

@@ -9,6 +9,7 @@ ubicaciones públicas aproximadas, manteniendo la posición precisa en privado.
 - Modelo interno de pérdidas y hallazgos con posiciones privadas, cuadrícula pública, momentos inciertos y control de revisiones.
 - Acceso con Google, cuenta local, sesión y cierre con comprobación de revocación.
 - Publicación de pérdidas, hallazgos y avistamientos con una fotografía opcional; ficha pública, listado paginado y mapa con búsqueda por radio.
+- Filtros combinables de tipo, especie, momento y radio; copia del enlace público desde la ficha.
 - Cuotas de publicación, previsualización y consulta.
 
 No incluye mensajes ni sugerencias automáticas.
@@ -41,6 +42,21 @@ aportaciones visibles, incluso tras el cierre, por publicación descendente e
 identificador, con 25 resultados por página. La edición propia usa
 `/avistamientos/{id}/editar`, GET `/api/sightings/{id}/own` y PATCH
 `/api/sightings/{id}`; no permite cambiar fotografía, vínculo ni visibilidad.
+
+GET `/api/cases` admite `kind`, `species` e intervalo `from`/`to`, además de
+`page`, `longitude`, `latitude` y `radius`. Fechas locales con `zone` IANA
+(Europe/Madrid por defecto) y desfases opcionales `fromOffset`/`toOffset` para horas
+repetidas. Los extremos del filtro son inclusivos y se comparan con el momento
+del hecho/observación; los días aproximados mantienen su final exclusivo y los
+momentos desconocidos solo se excluyen al filtrar por fechas. Especie coincide
+por texto completo, ignorando mayúsculas y espacios exteriores al comparar,
+sin modificar los datos ni introducir equivalencias. `/api/losses` conserva sus
+parámetros anteriores y su contrato exclusivo de pérdidas.
+
+La ficha permite copiar su URL pública estable, también si el caso está cerrado.
+La confirmación exige que el navegador complete la copia; si falla, muestra el
+enlace seleccionable para copiarlo manualmente. No comparte parámetros, fragmentos
+ni datos de sesión y no usa servicios externos.
 
 ## Tecnologías y requisitos
 
@@ -162,6 +178,8 @@ npm run test:notices
 npm run test:cases
 npm run test:sightings
 npm run test:sightings:edit
+npm run test:search:unit
+npm run test:search
 npm run test:maps
 npm run test:quotas:unit
 npm run test:quotas

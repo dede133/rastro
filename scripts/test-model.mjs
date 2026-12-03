@@ -52,6 +52,15 @@ const modes = {
     "persist": true,
     "inContainer": false
   },
+  "--search": {
+    "label": "consulta publica RAS-006",
+    "prefix": "rastro-ras004-test-",
+    "compose": "compose.notices-test.yaml",
+    "test": "tests/search.integration.test.ts",
+    "app": true,
+    "persist": false,
+    "inContainer": false
+  },
   "--cases": {
     "label": "edicion y cierre",
     "prefix": "rastro-ras004-test-",
