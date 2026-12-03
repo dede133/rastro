@@ -70,7 +70,7 @@ El recorrido de navegador comprueba File.type vacío y application/octet-stream
 reales en el DOM, con JPEG válido, y completa la publicación/consulta de ambos.
 Son regresiones con datos sintéticos y no sustituyen las validaciones reales pendientes.
 
-`test:photos:http` usa `compose.ras004-test.yaml` y compila una salida separada
+`test:photos:http` usa `compose.notices-test.yaml` y compila una salida separada
 antes de arrancar la entrada HTTP de producción en otro proceso. Un observador
 exclusivo de pruebas pausa el primer hijo real al recibir su evento de arranque;
 la publicación ya ha pasado por TCP, sesión, multipart y reserva del servidor.

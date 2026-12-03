@@ -2,11 +2,11 @@
 services:
   db:
     extends:
-      file: compose.ras002-test.yaml
+      file: compose.model-test.yaml
       service: db
   app:
     extends:
-      file: compose.ras003-test.yaml
+      file: compose.auth-test.yaml
       service: app
     environment:
       MAPTILER_API_KEY: ""

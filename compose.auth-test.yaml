@@ -2,7 +2,7 @@
 services:
   db:
     extends:
-      file: compose.ras002-test.yaml
+      file: compose.model-test.yaml
       service: db
   app:
     build: .

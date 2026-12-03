@@ -10,7 +10,7 @@ const modes = {
   "model": {
     "label": "modelo",
     "prefix": "rastro-ras002-test-",
-    "compose": "compose.ras002-test.yaml",
+    "compose": "compose.model-test.yaml",
     "test": "tests/model.integration.test.ts",
     "app": false,
     "persist": true,
@@ -19,7 +19,7 @@ const modes = {
   "--auth": {
     "label": "autenticación",
     "prefix": "rastro-ras003-test-",
-    "compose": "compose.ras003-test.yaml",
+    "compose": "compose.auth-test.yaml",
     "test": "tests/auth.integration.test.ts",
     "app": true,
     "persist": true,
@@ -28,7 +28,7 @@ const modes = {
   "--notices": {
     "label": "avisos",
     "prefix": "rastro-ras004-test-",
-    "compose": "compose.ras004-test.yaml",
+    "compose": "compose.notices-test.yaml",
     "test": "tests/notices.integration.test.ts",
     "app": true,
     "persist": true,
@@ -37,7 +37,7 @@ const modes = {
   "--cases": {
     "label": "edicion y cierre",
     "prefix": "rastro-ras004-test-",
-    "compose": "compose.ras004-test.yaml",
+    "compose": "compose.notices-test.yaml",
     "test": "tests/cases.integration.test.ts",
     "app": true,
     "persist": true,
@@ -46,7 +46,7 @@ const modes = {
   "--maps": {
     "label": "mapas",
     "prefix": "rastro-ras004-test-",
-    "compose": "compose.ras004-test.yaml",
+    "compose": "compose.notices-test.yaml",
     "test": "tests/maps.integration.test.ts",
     "app": true,
     "persist": false,
@@ -55,7 +55,7 @@ const modes = {
   "--photos-browser": {
     "label": "fotografías en navegador",
     "prefix": "rastro-ras004-test-",
-    "compose": "compose.ras004-test.yaml",
+    "compose": "compose.notices-test.yaml",
     "test": "tests/photos.browser.integration.test.ts",
     "app": true,
     "persist": true,
@@ -64,7 +64,7 @@ const modes = {
   "--photos-http": {
     "label": "desconexión HTTP real de fotografías",
     "prefix": "rastro-ras004-test-",
-    "compose": "compose.ras004-test.yaml",
+    "compose": "compose.notices-test.yaml",
     "test": "tests/photos.http.integration.test.ts",
     "app": true,
     "persist": false,
@@ -73,7 +73,7 @@ const modes = {
   "--photos": {
     "label": "fotografías",
     "prefix": "rastro-ras004-test-",
-    "compose": "compose.ras004-test.yaml",
+    "compose": "compose.notices-test.yaml",
     "test": "tests/photos.integration.test.ts",
     "app": true,
     "persist": false,

@@ -2,11 +2,11 @@
 services:
   db:
     extends:
-      file: compose.ras002-test.yaml
+      file: compose.model-test.yaml
       service: db
   app:
     extends:
-      file: compose.ras004-test.yaml
+      file: compose.notices-test.yaml
       service: app
     environment:
       RASTRO_PUBLIC_LIMIT: "2"
