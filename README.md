@@ -12,8 +12,9 @@ ubicaciones públicas aproximadas, manteniendo la posición precisa en privado.
 - Cuotas de publicación, previsualización y consulta.
 
 No incluye mensajes ni sugerencias automáticas.
-El autor puede editar especie, descripción, momento y ubicación de sus casos,
-y cerrarlos con confirmación desde la ficha. La fotografía actual se conserva.
+El autor puede editar especie, descripción, momento y ubicación de sus casos y
+avistamientos desde la ficha. Solo los casos se pueden cerrar, con confirmación.
+La fotografía actual se conserva; en avistamientos también se conserva el vínculo.
 Un caso cerrado visible mantiene su ficha y fotografía, y sale de las búsquedas activas.
 
 El hallazgo informa de un animal encontrado o recogido cuyo responsable se desconoce;
@@ -37,7 +38,9 @@ opcional. Comparte las cuotas y el tratamiento de fotografías existentes. La
 consulta y las imágenes usan `/api/cases`; los contratos de casos existentes y
 `/api/losses` se conservan. GET `/api/cases/{id}/sightings?page=1` pagina las
 aportaciones visibles, incluso tras el cierre, por publicación descendente e
-identificador, con 25 resultados por página. No se incorpora edición de avistamientos.
+identificador, con 25 resultados por página. La edición propia usa
+`/avistamientos/{id}/editar`, GET `/api/sightings/{id}/own` y PATCH
+`/api/sightings/{id}`; no permite cambiar fotografía, vínculo ni visibilidad.
 
 ## Tecnologías y requisitos
 
@@ -158,6 +161,7 @@ npm run test:notices:unit
 npm run test:notices
 npm run test:cases
 npm run test:sightings
+npm run test:sightings:edit
 npm run test:maps
 npm run test:quotas:unit
 npm run test:quotas

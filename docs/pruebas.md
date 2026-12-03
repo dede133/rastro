@@ -151,3 +151,20 @@ HTML y RSC: acceso normal, presupuesto compartido con API/fichas, parámetros y
 cabeceras falsas sin evasión, y 429 previo al render. Un bloqueo de `notice` en
 PostgreSQL retiene una consulta de control permitida; las peticiones limitadas
 responden sin añadir consultas bloqueadas. Usa límites pequeños en Docker aislado.
+
+
+## RF07: edición de avistamientos
+
+`npm run test:sightings:edit` usa sesiones y recursos Docker aislados. Comprueba
+propietario/visitante/otra cuenta/administración/suspensión, respuestas privadas,
+validación, inmutables, revisión pública/privada obsoleta, dos ediciones concurrentes
+y rollback de datos/posición. Compara respuesta y fecha/revisión públicas ante
+movimientos intracelda, cambio de zona, foto y vínculo conservados, visibilidad
+propia y casos vinculados cerrados/ocultos sin modificaciones en el caso.
+
+Chromium recorre carga autenticada, errores de validación/conexión, conflicto,
+recarga explícita y guardado con teclado en móvil y escritorio. Comprueba que
+visitantes y otras cuentas no reciben la acción de editar y que la posición no
+aparece en HTML público. Las regresiones de casos y publicación/consulta existentes
+verifican compatibilidad. Son pruebas sintéticas; no acreditan Google/MapTiler
+reales, aceptación humana, usabilidad RNF06 ni rendimiento RNF07.

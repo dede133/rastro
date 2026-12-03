@@ -60,7 +60,7 @@ function publicNotice(row:PublicCase) {
 /** Operaciones de servidor; actorId debe proceder de la sesión verificada.
  * No son un mecanismo para aceptar identidad del navegador.
  */
-export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind) {
+export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind, editableSubtype:'case'|'sighting'='case') {
   const db = drizzle(pool);
   type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
   async function active(tx: Transaction, actorId: string) {
@@ -111,8 +111,9 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind) {
       return db.transaction(async tx => {
         await active(tx, actorId);
         const [before] = await tx.select().from(notices).where(eq(notices.id, id)).for('update');
-        const [caseRow] = await tx.select().from(cases).where(eq(cases.noticeId,id));
-        if (!before || !caseRow || before.authorId !== actorId || (onlyKind && caseRow.kind!==onlyKind)) throw new CaseAccessError('Recurso no autorizado.');
+        const [caseRow] = editableSubtype==='case'?await tx.select().from(cases).where(eq(cases.noticeId,id)):[];
+        const matchesSubtype=editableSubtype==='sighting'?before?.kind==='sighting':!!caseRow&&(!onlyKind||caseRow.kind===onlyKind);
+        if (!before || !matchesSubtype || before.authorId !== actorId) throw new CaseAccessError('Recurso no autorizado.');
         const [location] = await tx.select({ revision: privateLocations.privateRevision,
           longitude: sql<number>`ST_X(${privateLocations.position})`, latitude: sql<number>`ST_Y(${privateLocations.position})`,
         }).from(privateLocations).where(eq(privateLocations.noticeId, id));
@@ -133,10 +134,11 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind) {
         await active(tx, actorId);
         // La misma fila serializa lectura, sustitución y cierre.
         const [notice] = await tx.select().from(notices).where(eq(notices.id,id)).for('share');
-        const [animalCase] = await tx.select().from(cases).where(eq(cases.noticeId,id));
-        if (!notice || notice.authorId!==actorId || !animalCase || (onlyKind && animalCase.kind!==onlyKind)) throw new CaseAccessError();
+        const [animalCase] = editableSubtype==='case'?await tx.select().from(cases).where(eq(cases.noticeId,id)):[];
+        const matchesSubtype=editableSubtype==='sighting'?notice?.kind==='sighting':!!animalCase&&(!onlyKind||animalCase.kind===onlyKind);
+        if (!notice || notice.authorId!==actorId || !matchesSubtype) throw new CaseAccessError();
         const [location] = await tx.select({longitude:sql<number>`ST_X(${privateLocations.position})`,latitude:sql<number>`ST_Y(${privateLocations.position})`,privateRevision:privateLocations.privateRevision}).from(privateLocations).where(eq(privateLocations.noticeId,id));
-        return {id,kind:animalCase.kind,state:animalCase.state,species:notice.species,description:notice.description,event:notice.eventSource,
+        return {id,kind:animalCase?.kind??'sighting',...(animalCase?{state:animalCase.state}:{}),species:notice.species,description:notice.description,event:notice.eventSource,
           position:{longitude:location.longitude,latitude:location.latitude},revisions:{publicRevision:notice.publicRevision,privateRevision:location.privateRevision}};
       });
     },

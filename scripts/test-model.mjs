@@ -43,6 +43,15 @@ const modes = {
     "persist": true,
     "inContainer": false
   },
+  "--sighting-edit": {
+    "label": "edicion de avistamientos RF07",
+    "prefix": "rastro-ras004-test-",
+    "compose": "compose.notices-test.yaml",
+    "test": "tests/sighting-edit.integration.test.ts",
+    "app": true,
+    "persist": true,
+    "inContainer": false
+  },
   "--cases": {
     "label": "edicion y cierre",
     "prefix": "rastro-ras004-test-",

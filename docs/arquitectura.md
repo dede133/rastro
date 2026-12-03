@@ -231,7 +231,8 @@ publicación existentes. Las proyecciones públicas seleccionan únicamente zona
 y estado del caso vinculado solo se incluyen si sigue visible. Ocultar el caso
 no oculta el avistamiento ni su foto, y cerrarlo no lo retira de la búsqueda.
 Las respuestas antiguas de casos y `/api/losses` conservan sus campos y restricciones.
-Edición y cierre siguen restringidos a los casos propios, sin ampliar su alcance.
+El cierre sigue restringido a casos propios. La edición de avistamientos se
+describe en el incremento siguiente.
 
 La ficha del caso consulta avistamientos visibles, hasta 25 por página, ordenados
 por publicación descendente e identificador ascendente. Listado y mapa generales
@@ -242,3 +243,24 @@ La entrada Node aplica el presupuesto público TCP existente también a
 `/avistamientos/nuevo`, antes de que Next renderice o consulte el caso. Incluye
 HTML y RSC y comparte identidad/presupuesto con las consultas ya protegidas;
 los parámetros y las cabeceras de IP del cliente no alteran la cuota.
+
+
+## RF07: edición de avistamientos propios
+
+GET `/api/sightings/{id}/own` y PATCH `/api/sightings/{id}` reutilizan autorización,
+validación, cuotas y transacción de edición, restringidas al subtipo avistamiento.
+Las rutas de casos conservan su contrato y rechazan ese subtipo. El editor común
+se abre desde la ficha en `/avistamientos/{id}/editar`; no consulta datos privados
+en servidor ni los incorpora al HTML. La respuesta `?view=actions` incluye solo
+revisiones y permite mostrar la acción exclusivamente al autor con cuenta activa.
+La página queda cubierta por el gate TCP y las lecturas privadas por la cuota
+existente de previsualización, además de volver a comprobar cuenta y autoría.
+
+El guardado bloquea el aviso y comprueba ambas revisiones antes de modificarlo.
+Conflicto devuelve 409; un fallo revierte también la posición. Se conserva la
+entrada temporal original si no se edita. Movimiento intracelda conserva todos
+los campos/revisión/fecha públicos. Se preservan publicación, autoría, visibilidad,
+foto y vínculo. No se consulta ni escribe el caso vinculado para editar: su cierre
+u ocultación no impide corregir el avistamiento y no cambia su relación almacenada.
+La proyección pública sigue omitiendo enlaces a casos ocultos. No hay cierre ni
+reapertura de avistamientos. No se requieren cambios de esquema ni migraciones.

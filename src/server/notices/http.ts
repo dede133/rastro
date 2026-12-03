@@ -39,7 +39,7 @@ async function json(request:Request) {
 }
 export function noticeHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=noticeLimits(),scope:'losses'|'cases'|'sightings'='losses') {
   const onlyKind=scope==='losses'?'loss':undefined;
-  const store=caseStore(pool,onlyKind);
+  const store=caseStore(pool,onlyKind,scope==='sightings'?'sighting':'case');
   const parse:(value:unknown)=>NoticeInput=scope==='losses'?(value:unknown)=>({...parseLoss(value),kind:'loss' as const}):scope==='sightings'?parseSighting:parseCase;
   const create=(actor:string,input:NoticeInput)=>input.kind==='sighting'?store.createSighting(actor,input):store.create(actor,input);
   async function active(request:Request,responseHeaders:Headers,checkOrigin=true) {
@@ -56,7 +56,8 @@ export function noticeHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=noti
         limit('preview',account.id);
         if(!isNoticeId(id))throw new CaseAccessError();
         const own=await store.readOwn(account.id,id);
-        return Response.json(new URL(request.url).searchParams.get('view')==='actions'?{state:own.state,revisions:own.revisions}:own,{headers:responseHeaders});
+        const actions=scope==='sightings'?{revisions:own.revisions}:{state:own.state,revisions:own.revisions};
+        return Response.json(new URL(request.url).searchParams.get('view')==='actions'?actions:own,{headers:responseHeaders});
       }catch(error){return noticeFailure(error);}
     },
     async update(request:Request,id:string,close=false) {

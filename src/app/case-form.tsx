@@ -3,11 +3,11 @@ import { useRouter } from 'next/navigation';
 import { useEffect,useRef,useState } from 'react';
 import type { EventInput } from '../server/model/time.ts';
 import type { CaseErrors,NoticeKind,Position,PublicZone } from '../shared/cases.ts';
-import type { OwnCase } from '../shared/own-case.ts';
+import type { OwnNotice } from '../shared/own-case.ts';
 import Link from 'next/link';
 import { MapView } from './map-view';
 
-export function CaseForm({caseKind,initial,linkedCase}:{caseKind:NoticeKind;initial?:OwnCase;linkedCase?:{id:string;label:string}}) {
+export function CaseForm({caseKind,initial,linkedCase}:{caseKind:NoticeKind;initial?:OwnNotice;linkedCase?:{id:string;label:string}}) {
   const source=initial?.event,editing=!!initial;
   const router=useRouter(),finding=caseKind==='finding',sighting=caseKind==='sighting';
   const [destination,setDestination]=useState(linkedCase),[destinationUnavailable,setDestinationUnavailable]=useState(false);
@@ -51,7 +51,7 @@ export function CaseForm({caseKind,initial,linkedCase}:{caseKind:NoticeKind;init
       const payload=JSON.stringify(initial?{input,revisions:initial.revisions}:{...input,kind:caseKind,...(destination?{caseId:destination.id}:{})});
       let submission:FormData|undefined;
       if(photo){submission=new FormData();submission.set('payload',payload);submission.set('photo',photo);}
-      const response=await fetch(initial?'/api/cases/'+initial.id:sighting?'/api/sightings':'/api/cases',{method:initial?'PATCH':'POST',...(submission?{body:submission}:{headers:{'Content-Type':'application/json'},body:payload})});
+      const response=await fetch(initial?(sighting?'/api/sightings/':'/api/cases/')+initial.id:sighting?'/api/sightings':'/api/cases',{method:initial?'PATCH':'POST',...(submission?{body:submission}:{headers:{'Content-Type':'application/json'},body:payload})});
       const result=await response.json();
       if(!response.ok){if(sighting&&destination&&response.status===409)setDestinationUnavailable(true);setErrors(result.fields??{form:result.error??'No se pudo publicar. Vuelve a intentarlo.'});return;}
       saved=true;router.push('/avisos/'+result.id);router.refresh();
@@ -65,15 +65,15 @@ export function CaseForm({caseKind,initial,linkedCase}:{caseKind:NoticeKind;init
   const originalInstant=(name:'at'|'start'|'end')=>source?.kind==='exact'&&name==='at'?source.at:source?.kind==='approximate'&&'start' in source&&name!=='at'?source[name]:undefined;
   const timeInput=(name:'at'|'start'|'end',label:string)=><div className="field-row"><label>{label}<input id={name} name={name} type="datetime-local" defaultValue={originalInstant(name)?.local} step="0.001" aria-describedby="event-help event-error" /></label><label>Desfase UTC (opcional)<input name={name+'Offset'} defaultValue={originalInstant(name)?.offset} placeholder="+02:00" aria-describedby="event-help" /></label></div>;
   return <form noValidate onInput={event=>{const target=event.target;if(target instanceof HTMLInputElement||target instanceof HTMLSelectElement||target instanceof HTMLTextAreaElement){if(!['species','description','longitude','latitude','photo'].includes(target.name))eventEdited.current=true;clearField(target.name);}}} onSubmit={event=>{event.preventDefault();void publish(event.currentTarget);}}>
-    {Object.keys(errors).length>0&&<div ref={errorSummary} tabIndex={-1} className="error-summary" role="alert"><h2>{editing?'No se han guardado los cambios':'No se ha confirmado la publicación'}</h2>{editing&&<p><Link href={'/avisos/'+initial.id+'/editar'} onClick={event=>{event.preventDefault();window.location.reload();}}>Volver a cargar la versión actual (descarta lo escrito)</Link></p>}{errors.form&&<p>{errors.form}</p>}<ul>{Object.entries(errors).filter(([key])=>key!=='form').map(([key,value])=><li key={key}><a href={'#'+key}>{value}</a></li>)}</ul></div>}
-    {sighting&&<div><p>{destination?<>Avistamiento vinculado a <Link href={'/avisos/'+destination.id}>{destination.label}</Link>.</>:<>Avistamiento independiente.</>} Informar de que lo has visto no implica haberlo recogido ni confirma su identidad.</p>
+    {Object.keys(errors).length>0&&<div ref={errorSummary} tabIndex={-1} className="error-summary" role="alert"><h2>{editing?'No se han guardado los cambios':'No se ha confirmado la publicación'}</h2>{editing&&<p><Link href={(sighting?'/avistamientos/':'/avisos/')+initial.id+'/editar'} onClick={event=>{event.preventDefault();window.location.reload();}}>Volver a cargar la versión actual (descarta lo escrito)</Link></p>}{errors.form&&<p>{errors.form}</p>}<ul>{Object.entries(errors).filter(([key])=>key!=='form').map(([key,value])=><li key={key}><a href={'#'+key}>{value}</a></li>)}</ul></div>}
+    {sighting&&!editing&&<div><p>{destination?<>Avistamiento vinculado a <Link href={'/avisos/'+destination.id}>{destination.label}</Link>.</>:<>Avistamiento independiente.</>} Informar de que lo has visto no implica haberlo recogido ni confirma su identidad.</p>
       {destinationUnavailable&&<button type="button" className="secondary" disabled={busy} onClick={()=>{setDestination(undefined);setDestinationUnavailable(false);setErrors({});}}>Continuar como independiente (conserva los campos)</button>}
     </div>}
     <fieldset disabled={busy} className="form-fields"><legend>El animal</legend>
       <label htmlFor="species">Especie</label><input id="species" name="species" defaultValue={initial?.species} maxLength={80} list="species-options" aria-invalid={!!errors.species} aria-describedby="species-help species-error" /><datalist id="species-options"><option value="Perro"/><option value="Gato"/><option value="Desconocida"/></datalist><p id="species-help" className="hint">Escribe la especie; si no la sabes, indica «Desconocida».</p>{errors.species&&<p id="species-error" className="field-error">{errors.species}</p>}
       <label htmlFor="description">Descripción</label><textarea id="description" name="description" defaultValue={initial?.description} rows={5} maxLength={4000} aria-invalid={!!errors.description} aria-describedby="description-help description-error"/><p id="description-help" className="hint">Explica sus rasgos y las circunstancias {sighting?'del avistamiento':finding?'del hallazgo':'de la pérdida'}. Este texto será público; evita incluir teléfonos, correos y direcciones precisas.</p>{errors.description&&<p id="description-error" className="field-error">{errors.description}</p>}
     </fieldset>
-    {editing?<p className="hint">La fotografía actual se conserva. Este formulario no permite sustituirla ni retirarla.</p>:<fieldset disabled={busy} className="form-fields"><legend>Fotografía (opcional)</legend>
+    {editing?<p className="hint">{sighting?'La fotografía y el vínculo actuales se conservan. Este formulario no permite cambiarlos.':'La fotografía actual se conserva. Este formulario no permite sustituirla ni retirarla.'}</p>:<fieldset disabled={busy} className="form-fields"><legend>Fotografía (opcional)</legend>
       <label htmlFor="photo">Fotografía del animal</label><input ref={photoInput} id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" onChange={event=>selectPhoto(event.currentTarget.files?.[0]??null)} aria-invalid={!!(errors.photo||photoClientError)} aria-describedby="photo-help photo-error"/>
       <p id="photo-help" className="hint">Una imagen JPEG, PNG o WebP estática de hasta 10.000.000 bytes y 50.000.000 píxeles. Será pública: evita personas, contactos y direcciones visibles. Se retirarán sus metadatos, incluida la ubicación GPS.</p>
       {photoPreview&&<div className="photo-preview">

@@ -24,6 +24,7 @@
     "test:notices:unit": "node --conditions=react-server --test tests/notices.unit.test.ts",
     "test:notices": "node scripts/test-model.mjs --notices",
     "test:sightings": "node scripts/test-model.mjs --sightings",
+    "test:sightings:edit": "node scripts/test-model.mjs --sighting-edit",
     "test:cases": "node scripts/test-model.mjs --cases",
     "test:maps": "node scripts/test-model.mjs --maps",
     "test:quotas:unit": "node --test tests/quotas.unit.test.ts",

@@ -53,6 +53,7 @@ test('formulario de avistamiento: HTML/RSC comparten cuota por socket y se recha
       const blocked=await get(path,rsc);assert.equal(blocked.status,429);assert.equal(blocked.retry,'3');assert.match(blocked.body,/demasiadas consultas/);
     }
     assert.equal(renders,2,'Ningún rechazo debe llegar al render/consulta posterior al gate.');
+    assert.equal((await get('/avistamientos/fixture/editar?_rsc=otro',true)).status,429);
     now=3000;
     assert.equal((await get('/avistamientos/nuevo?caso=quinto&_rsc=nuevo',true)).status,200);
     assert.equal((await get('/avisos/fixture')).status,200);
