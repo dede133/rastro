@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool,PoolClient } from 'pg';
-import { accounts, cases, notices, privateLocations, photos } from './schema.ts';
+import { accounts, cases, notices, privateLocations, photos, sightings } from './schema.ts';
 import { normalizeEvent, type EventInput } from './time.ts';
 import type { PublicCase, PublicZone, CaseKind } from '../../shared/cases.ts';
 
@@ -11,10 +11,13 @@ import type { Position } from '../../shared/cases.ts';
 export type { Position } from '../../shared/cases.ts';
 export type LossInput = { species: string; description: string; position: Position; event: EventInput };
 export type CaseInput = LossInput & {kind:CaseKind};
+export type SightingInput = LossInput & {kind:'sighting';caseId?:string};
+export type NoticeInput = CaseInput|SightingInput;
 export type Revisions = { publicRevision: number; privateRevision: number };
 
 export class CaseAccessError extends Error {}
 export class CaseConflictError extends Error {}
+export class SightingDestinationError extends Error {}
 
 function validText(value: string, max: number) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > max) throw new Error('Texto inválido.');
@@ -36,12 +39,23 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-const publicFields = sql`n.id, a.alias AS author_alias, c.kind AS case_kind, c.state,
+const publicFields = sql`n.id, a.alias AS author_alias, COALESCE(c.kind,'sighting') AS case_kind, c.state,
   n.species, n.description, n.event_kind, n.event_start::text, n.event_end::text,
   n.event_end_inclusive, n.event_zone, n.event_source, n.cell_x, n.cell_y, true AS location_approximate, 1 AS grid_version,
   ST_AsGeoJSON(ST_Transform(n.public_center,4326))::json AS center,
   ST_AsGeoJSON(ST_Transform(ST_MakeEnvelope(n.cell_x*500.0,n.cell_y*500.0,(n.cell_x+1.0)*500,(n.cell_y+1.0)*500,25831),4326))::json AS cell,
   n.public_revision, n.published_at::text, n.public_updated_at::text`;
+// El vínculo solo se proyecta si el caso sigue visible. Nunca se selecciona su posición.
+const linkedField = sql`, (SELECT s.case_id FROM sighting s JOIN notice destination ON destination.id=s.case_id
+  WHERE s.notice_id=n.id AND destination.visibility='visible') AS linked_case_id,
+  (SELECT c.state FROM sighting s JOIN animal_case c ON c.notice_id=s.case_id
+   JOIN notice destination ON destination.id=c.notice_id
+   WHERE s.notice_id=n.id AND destination.visibility='visible') AS linked_case_state`;
+function publicNotice(row:PublicCase) {
+  // Mantener también la forma publicada de las respuestas de casos existentes.
+  if(row.case_kind!=='sighting'){delete row.linked_case_id;delete row.linked_case_state;}
+  return row;
+}
 
 /** Operaciones de servidor; actorId debe proceder de la sesión verificada.
  * No son un mecanismo para aceptar identidad del navegador.
@@ -58,6 +72,26 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind) {
     return { cellX: result.rows[0].cell[0], cellY: result.rows[0].cell[1] };
   }
   return {
+    async createSighting(actorId:string,input:SightingInput,photo?:{storageKey:string;width:number;height:number;byteSize:number}) {
+      const data=validate(input);
+      if (input.kind!=='sighting' || onlyKind) throw new Error('Tipo de aviso inválido.');
+      return db.transaction(async tx=>{
+        await active(tx,actorId);
+        if(input.caseId){
+          // Cierre, edición y ocultación escriben esta misma fila. Leer el estado
+          // después del bloqueo evita usar la instantánea anterior a una espera.
+          const [destination]=await tx.select().from(notices).where(eq(notices.id,input.caseId)).for('share');
+          const [animalCase]=await tx.select().from(cases).where(eq(cases.noticeId,input.caseId));
+          if(!destination || destination.visibility!=='visible' || !animalCase || animalCase.state!=='active')throw new SightingDestinationError();
+        }
+        const cell=await projected(tx,input.position),id=randomUUID();
+        await tx.insert(notices).values({id,authorId:actorId,kind:'sighting',...data,...cell});
+        await tx.insert(sightings).values({noticeId:id,caseId:input.caseId??null});
+        await tx.insert(privateLocations).values({noticeId:id,position:point(input.position)});
+        if(photo)await tx.insert(photos).values({noticeId:id,...photo,format:'webp'});
+        return id;
+      });
+    },
     async create(actorId: string, input: CaseInput, photo?:{storageKey:string;width:number;height:number;byteSize:number}) {
       const data = validate(input);
       if (!['loss','finding'].includes(input.kind) || (onlyKind && input.kind!==onlyKind)) throw new Error('Tipo de caso inválido.');
@@ -78,7 +112,7 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind) {
         await active(tx, actorId);
         const [before] = await tx.select().from(notices).where(eq(notices.id, id)).for('update');
         const [caseRow] = await tx.select().from(cases).where(eq(cases.noticeId,id));
-        if (!before || before.authorId !== actorId || (onlyKind && caseRow?.kind!==onlyKind)) throw new CaseAccessError('Recurso no autorizado.');
+        if (!before || !caseRow || before.authorId !== actorId || (onlyKind && caseRow.kind!==onlyKind)) throw new CaseAccessError('Recurso no autorizado.');
         const [location] = await tx.select({ revision: privateLocations.privateRevision,
           longitude: sql<number>`ST_X(${privateLocations.position})`, latitude: sql<number>`ST_Y(${privateLocations.position})`,
         }).from(privateLocations).where(eq(privateLocations.noticeId, id));
@@ -121,9 +155,9 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind) {
       });
     },
     async readPublic(id: string) {
-      const result = await db.execute<PublicCase>(sql`SELECT ${publicFields} FROM notice n JOIN animal_case c ON c.notice_id=n.id
+      const result = await db.execute<PublicCase>(sql`SELECT ${publicFields} ${onlyKind?sql``:linkedField} FROM notice n LEFT JOIN animal_case c ON c.notice_id=n.id
         JOIN local_account a ON a.id=n.author_id WHERE n.id=${id} AND n.visibility='visible' ${onlyKind ? sql`AND c.kind=${onlyKind}` : sql``}`);
-      return result.rows[0] ?? null;
+      return result.rows[0] ? publicNotice(result.rows[0]) : null;
     },
     async previewLocation(position: Position) {
       validatePosition(position);
@@ -138,9 +172,19 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind) {
       if (origin) { validatePosition(origin); if (radius===undefined || !Number.isFinite(radius) || radius<=0) throw new Error('Radio inválido.'); }
       const spatial=origin ? sql`AND ST_DWithin(n.public_center,ST_Transform(${point(origin)},25831),${radius})` : sql``;
       const distance=origin ? sql`ST_Distance(n.public_center,ST_Transform(${point(origin)},25831)),` : sql``;
-      const result=await db.execute<PublicCase>(sql`SELECT ${publicFields} FROM notice n JOIN animal_case c ON c.notice_id=n.id
-        JOIN local_account a ON a.id=n.author_id WHERE n.visibility='visible' AND c.state='active' ${onlyKind ? sql`AND c.kind=${onlyKind}` : sql``} ${spatial}
+      const result=await db.execute<PublicCase>(sql`SELECT ${publicFields} ${onlyKind?sql``:linkedField} FROM notice n LEFT JOIN animal_case c ON c.notice_id=n.id
+        JOIN local_account a ON a.id=n.author_id WHERE n.visibility='visible' AND (c.state='active' OR n.kind='sighting') ${onlyKind ? sql`AND c.kind=${onlyKind}` : sql``} ${spatial}
         ORDER BY ${distance} n.published_at DESC,n.id LIMIT 26 OFFSET ${(page-1)*25}`);
+      return {items:result.rows.slice(0,25).map(publicNotice),page,hasMore:result.rows.length>25};
+    },
+    async linkedSightings(id:string,page:number) {
+      if (!Number.isSafeInteger(page) || page<1 || page>10000) throw new Error('Página inválida.');
+      const result=await db.execute<PublicCase>(sql`SELECT ${publicFields} ${linkedField}
+        FROM notice n JOIN sighting s ON s.notice_id=n.id LEFT JOIN animal_case c ON c.notice_id=n.id
+        JOIN local_account a ON a.id=n.author_id
+        JOIN notice destination ON destination.id=s.case_id
+        WHERE s.case_id=${id} AND destination.visibility='visible' AND n.visibility='visible'
+        ORDER BY n.published_at DESC,n.id LIMIT 26 OFFSET ${(page-1)*25}`);
       return {items:result.rows.slice(0,25),page,hasMore:result.rows.length>25};
     },
     async readOwnPosition(actorId: string, id: string) {

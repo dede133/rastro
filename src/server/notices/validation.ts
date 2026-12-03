@@ -1,6 +1,6 @@
 import 'server-only';
 import { normalizeEvent, type EventInput } from '../model/time.ts';
-import { validatePosition, type LossInput, type CaseInput, type Position } from '../model/cases.ts';
+import { validatePosition, type LossInput, type CaseInput, type Position, type SightingInput } from '../model/cases.ts';
 import type { LossErrors } from '../../shared/losses.ts';
 
 export class NoticeValidationError extends Error {
@@ -31,6 +31,13 @@ export function parseCase(value:unknown):CaseInput {
   if (!isRecord(value) || !['loss','finding'].includes(value.kind as string)) throw new NoticeValidationError({kind:'Selecciona pérdida o hallazgo.'});
   const {kind,...fields}=value;
   return {...parseLoss(fields),kind:kind as CaseInput['kind']};
+}
+export function parseSighting(value:unknown):SightingInput {
+  if (!isRecord(value) || value.kind!=='sighting') throw new NoticeValidationError({kind:'Selecciona avistamiento.'});
+  const {kind,caseId,...fields}=value;
+  if (caseId!==undefined && (typeof caseId!=='string' || !isNoticeId(caseId)))
+    throw new NoticeValidationError({form:'El caso vinculado no es válido. Abre su ficha para volver a intentarlo.'});
+  return {...parseLoss(fields),kind,...(caseId===undefined?{}:{caseId})};
 }
 export function parseRevisions(value:unknown) {
   if (!isRecord(value) || Object.keys(value).sort().join(',')!=='privateRevision,publicRevision' ||

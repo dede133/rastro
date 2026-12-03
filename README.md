@@ -8,10 +8,10 @@ ubicaciones públicas aproximadas, manteniendo la posición precisa en privado.
 - Base de aplicación y comprobación de disponibilidad de PostgreSQL/PostGIS y almacenamiento privado.
 - Modelo interno de pérdidas y hallazgos con posiciones privadas, cuadrícula pública, momentos inciertos y control de revisiones.
 - Acceso con Google, cuenta local, sesión y cierre con comprobación de revocación.
-- Publicación de pérdidas y hallazgos con una fotografía opcional; ficha pública, listado paginado y mapa con búsqueda por radio.
+- Publicación de pérdidas, hallazgos y avistamientos con una fotografía opcional; ficha pública, listado paginado y mapa con búsqueda por radio.
 - Cuotas de publicación, previsualización y consulta.
 
-No incluye avistamientos, mensajes ni sugerencias automáticas.
+No incluye mensajes ni sugerencias automáticas.
 El autor puede editar especie, descripción, momento y ubicación de sus casos,
 y cerrarlos con confirmación desde la ficha. La fotografía actual se conserva.
 Un caso cerrado visible mantiene su ficha y fotografía, y sale de las búsquedas activas.
@@ -19,13 +19,25 @@ Un caso cerrado visible mantiene su ficha y fotografía, y sale de las búsqueda
 El hallazgo informa de un animal encontrado o recogido cuyo responsable se desconoce;
 si solo se ha visto, corresponde a un avistamiento. Publicación de hallazgos en
 `/hallazgos/nuevo` y pérdidas en `/perdidas/nueva`, con un formulario compartido y
-redirección a la ficha tras guardar. Listado y mapa consultan ambos tipos activos,
+redirección a la ficha tras guardar. Listado y mapa consultan casos activos y avistamientos visibles,
 con etiquetas y símbolos distintos, la misma paginación y radio públicos.
 
 `/api/cases` admite ambos tipos (`kind: loss | finding` al publicar).
 Las rutas `/api/losses` conservan su contrato exclusivo de pérdidas, incluidas
 ficha e imagen; un identificador de hallazgo devuelve 404 en esas rutas.
 Ambas familias comparten las cuotas por acción, cuenta u origen público.
+
+Los avistamientos se publican en `/avistamientos/nuevo`, de forma independiente o
+desde la ficha de una pérdida o hallazgo activo y visible. El vínculo no confirma
+identidad ni implica recogida. Un cierre posterior conserva los avistamientos;
+ocultar el caso retira su enlace y estado de sus fichas públicas.
+
+POST `/api/sightings` recibe los campos comunes con `kind: sighting` y `caseId`
+opcional. Comparte las cuotas y el tratamiento de fotografías existentes. La
+consulta y las imágenes usan `/api/cases`; los contratos de casos existentes y
+`/api/losses` se conservan. GET `/api/cases/{id}/sightings?page=1` pagina las
+aportaciones visibles, incluso tras el cierre, por publicación descendente e
+identificador, con 25 resultados por página. No se incorpora edición de avistamientos.
 
 ## Tecnologías y requisitos
 
@@ -97,7 +109,7 @@ Usa estos scripts: la entrada Node aplica cuotas por IP TCP antes de Next.
 
 ## Fotografías y limpieza
 
-Una fotografía opcional por caso: JPEG, PNG o WebP estáticos, máximo
+Una fotografía opcional por aviso: JPEG, PNG o WebP estáticos, máximo
 10.000.000 bytes y 50.000.000 píxeles. Puedes previsualizarla, cambiarla o retirarla
 antes de publicar. Se aplica orientación y se genera una sola copia WebP de calidad
 80, encajada en 2048 × 2048 sin recortar ni ampliar; el original y sus metadatos
@@ -145,6 +157,7 @@ npm run test:auth
 npm run test:notices:unit
 npm run test:notices
 npm run test:cases
+npm run test:sightings
 npm run test:maps
 npm run test:quotas:unit
 npm run test:quotas

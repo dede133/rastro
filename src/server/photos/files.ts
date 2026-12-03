@@ -5,7 +5,7 @@ import { lstat,mkdir,open,readdir,unlink } from 'node:fs/promises';
 import path from 'node:path';
 import type { Pool,PoolClient } from 'pg';
 import { preparePrivateImagesDirectory } from '../storage.ts';
-import { caseStore,type LossInput,type CaseInput } from '../model/cases.ts';
+import { caseStore,type LossInput,type NoticeInput } from '../model/cases.ts';
 import type { CaseKind } from '../../shared/cases.ts';
 import { PHOTO_BYTES,PhotoError,type ProcessedPhoto } from './processor.ts';
 
@@ -32,7 +32,7 @@ async function locked<T>(pool:Pool,exclusive:boolean,run:(client:PoolClient)=>Pr
     client.removeListener('error',interrupted);client.release(lost);
   }
 }
-export async function publishPhoto(pool:Pool,actorId:string,input:LossInput|CaseInput,photo:ProcessedPhoto) {
+export async function publishPhoto(pool:Pool,actorId:string,input:LossInput|NoticeInput,photo:ProcessedPhoto) {
   return locked(pool,false,async client=>{
     const folder=(await directory())!,key=randomUUID(),file=path.join(/* turbopackIgnore: true */ folder,key+'.webp');
     // No hay original ni temporal en disco. El archivo exclusivo solo se sirve
@@ -41,7 +41,10 @@ export async function publishPhoto(pool:Pool,actorId:string,input:LossInput|Case
     try{
       const handle=await open(file,'wx',0o600);owned=true;
       try{await handle.writeFile(photo.data);await handle.sync();}finally{await handle.close();}
-      return await caseStore(client).create(actorId,{...input,kind:'kind' in input?input.kind:'loss'},{storageKey:key,width:photo.width,height:photo.height,byteSize:photo.data.length});
+      const store=caseStore(client),reference={storageKey:key,width:photo.width,height:photo.height,byteSize:photo.data.length};
+      return await ('kind' in input && input.kind==='sighting'
+        ?store.createSighting(actorId,input,reference)
+        :store.create(actorId,{...input,kind:'kind' in input?input.kind:'loss'},reference));
     }catch(error){
       if(owned){
         // La misma conexión actúa como barrera tras COMMIT/ROLLBACK. Si está rota
@@ -53,7 +56,7 @@ export async function publishPhoto(pool:Pool,actorId:string,input:LossInput|Case
   });
 }
 export async function publicPhoto(pool:Pool,id:string,onlyKind?:CaseKind) {
-  const result=await pool.query('SELECT p.storage_key,p.width,p.height,p.byte_size FROM notice_photo p JOIN notice n ON n.id=p.notice_id JOIN animal_case c ON c.notice_id=n.id WHERE n.id=$1 AND n.visibility=\'visible\' AND ($2::text IS NULL OR c.kind=$2)',[id,onlyKind??null]);
+  const result=await pool.query('SELECT p.storage_key,p.width,p.height,p.byte_size FROM notice_photo p JOIN notice n ON n.id=p.notice_id LEFT JOIN animal_case c ON c.notice_id=n.id WHERE n.id=$1 AND n.visibility=\'visible\' AND ($2::text IS NULL OR c.kind=$2)',[id,onlyKind??null]);
   return result.rows[0] as {storage_key:string;width:number;height:number;byte_size:number}|undefined;
 }
 export async function photoResponse(pool:Pool,id:string,head=false,onlyKind?:CaseKind) {

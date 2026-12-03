@@ -8,10 +8,10 @@ try {
   await migrate(pool);
   const rows = [];
   for (const name of ['rastro_migration','grid_configuration','local_account','google_identity','notice','animal_case','private_location',
-    'auth_user','auth_account','auth_session','auth_verification','auth_local_account','notice_photo']) {
+    'auth_user','auth_account','auth_session','auth_verification','auth_local_account','notice_photo','sighting']) {
     const result = await pool.query(`SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]'::jsonb) data FROM ${name} t`);
     rows.push(result.rows[0].data);
   }
-  if (rows[4].length < 2 || rows[4].length !== rows[5].length || rows[4].length !== rows[6].length) throw new Error('Dominio incompleto.');
+  if (rows[4].length < 2 || rows[4].length !== rows[5].length + rows.at(-1)!.length || rows[4].length !== rows[6].length) throw new Error('Dominio incompleto.');
   console.log(createHash('sha256').update(JSON.stringify(rows)).digest('hex'));
 } finally { await pool.end(); }

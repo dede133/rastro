@@ -13,15 +13,18 @@ export function publicRequestGate(limit=createNoticeLimits()) {
     try {path=decodeURIComponent(new URL(request.url??'/','http://rastro.invalid').pathname).replace(/\/+/g,'/');}
     catch {response.writeHead(400,{'Cache-Control':'no-store'});response.end();return false;}
     const detail=/^\/avisos(?:\/|$)/.test(path);
-    const query=/^\/api\/(?:losses|cases)(?:\/|$)/.test(path)&&(request.method==='GET'||request.method==='HEAD');
-    if(!detail&&!query)return true;
+    // Esta página lee el caso en servidor antes de comprobar la sesión.
+    // El pathname cubre HTML/RSC y todas las variantes de sus parámetros.
+    const sightingForm=/^\/avistamientos\/nuevo\/?$/.test(path);
+    const query=/^\/api\/(?:losses|cases|sightings)(?:\/|$)/.test(path)&&(request.method==='GET'||request.method==='HEAD');
+    if(!detail&&!sightingForm&&!query)return true;
     const origin=peerOrigin(request.socket.remoteAddress);
     if(!origin){response.writeHead(503,{'Cache-Control':'no-store'});response.end('No se pudo identificar la conexión. Vuelve a intentarlo.');return false;}
     try {limit('public',origin);return true;}
     catch(error) {
       if(!(error instanceof LimitError))throw error;
       const message=`Has realizado demasiadas consultas. Espera ${error.retryAfter} segundos antes de volver a intentarlo.`;
-      const html=detail;
+      const html=detail||sightingForm;
       response.writeHead(429,{'Retry-After':String(error.retryAfter),'Cache-Control':'no-store','Content-Type':html?'text/html; charset=utf-8':'application/json; charset=utf-8'});
       response.end(request.method==='HEAD'?undefined:html
         ?`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Espera antes de consultar · Rastro</title><main><h1>Espera antes de consultar</h1><p>${message}</p><a href="/">Volver al listado</a></main></html>`

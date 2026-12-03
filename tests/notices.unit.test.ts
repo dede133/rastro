@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseCase,parseLoss,parseQuery,NoticeValidationError } from '../src/server/notices/validation.ts';
+import { parseCase,parseLoss,parseQuery,parseSighting,NoticeValidationError } from '../src/server/notices/validation.ts';
 import { createNoticeLimits,LimitError } from '../src/server/notices/limits.ts';
 import { mapConfig } from '../src/server/maps.ts';
 import { mapFailureMessage } from '../src/shared/maps.ts';
@@ -36,4 +36,14 @@ test('casos: tipo explícito, hallazgo sin custodia y pérdidas antiguas sin amp
   for(const kind of [undefined,'sighting','',null])assert.throws(()=>parseCase({...draft,kind}),NoticeValidationError);
   for(const extra of [{authorId:'forged'},{state:'closed'},{custody:true}])assert.throws(()=>parseCase({...draft,kind:'finding',...extra}),NoticeValidationError);
   assert.throws(()=>parseLoss({...draft,kind:'finding'}),NoticeValidationError);
+});
+
+test('RF06: avistamiento independiente o con un solo caso; validación y contratos separados',()=>{
+  const caseId='00000000-0000-4000-8000-000000000001';
+  assert.deepEqual(parseSighting({...draft,kind:'sighting'}),{...draft,kind:'sighting'});
+  assert.equal(parseSighting({...draft,kind:'sighting',caseId}).caseId,caseId);
+  for(const extra of [{caseId:null},{caseId:'invalid'},{caseIds:[caseId]},{state:'active'},{authorId:caseId},{kind:'loss'}])
+    assert.throws(()=>parseSighting({...draft,kind:'sighting',...extra}),NoticeValidationError);
+  for(const event of [{kind:'unknown'},{kind:'approximate',day:'2026-10-25'},{kind:'exact',at:{local:'2026-10-25T02:30',offset:'+01:00'}}])
+    assert.deepEqual(parseSighting({...draft,kind:'sighting',event}).event,event);
 });

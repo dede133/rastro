@@ -62,7 +62,7 @@ test('fotografías: HTTP, SQL, disco, limpieza y persistencia en Docker aislado'
       id=await publishPhoto(pool,owner,draft,treated);
       const before=(await pool.query('SELECT to_jsonb(n) n,to_jsonb(c) c,to_jsonb(p) p,to_jsonb(f) f FROM notice n JOIN animal_case c ON c.notice_id=n.id JOIN private_location p ON p.notice_id=n.id JOIN notice_photo f ON f.notice_id=n.id WHERE n.id=$1',[id])).rows[0];
       await migrate(pool);await migrate(pool);
-      assert.equal((await pool.query('SELECT count(*)::int n FROM rastro_migration')).rows[0].n,4);
+      assert.equal((await pool.query('SELECT count(*)::int n FROM rastro_migration')).rows[0].n,5);
       const after=(await pool.query('SELECT to_jsonb(n) n,to_jsonb(c) c,to_jsonb(p) p,to_jsonb(f) f FROM notice n JOIN animal_case c ON c.notice_id=n.id JOIN private_location p ON p.notice_id=n.id JOIN notice_photo f ON f.notice_id=n.id WHERE n.id=$1',[id])).rows[0];assert.deepEqual(after,before);
       const row=(await pool.query('SELECT * FROM notice_photo WHERE notice_id=$1',[id])).rows[0];
       await assert.rejects(pool.query('INSERT INTO notice_photo SELECT * FROM notice_photo WHERE notice_id=$1',[id]),{code:'23505'});

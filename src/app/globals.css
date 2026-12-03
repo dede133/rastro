@@ -88,3 +88,6 @@ input[type="file"] { width: 100%; min-width: 0; }
 .type-symbol.finding { width: 18px; height: 18px; background: #fff; border: 4px solid #65451e; }
 
 .own-case-controls { margin-block: 2rem; }
+
+.case-type.sighting { color: #364870; }
+.type-symbol.sighting { background: #364870; border-radius: 0; transform: rotate(45deg); }

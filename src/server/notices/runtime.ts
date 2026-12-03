@@ -6,3 +6,4 @@ import { noticeHttp } from './http.ts';
 export function getNoticeHttp() {return noticeHttp(getDatabase(),getAuth);}
 
 export function getCaseHttp() {return noticeHttp(getDatabase(),getAuth,noticeLimits(),'cases');}
+export function getSightingHttp() {return noticeHttp(getDatabase(),getAuth,noticeLimits(),'sightings');}

@@ -6,9 +6,12 @@ export type PublicZone = {
   cell: { type:'Polygon'; coordinates:number[][][] };
 };
 export type CaseKind = 'loss'|'finding';
-export const caseLabel = (kind:CaseKind) => kind==='finding'?'Hallazgo':'Pérdida';
+export type NoticeKind = CaseKind|'sighting';
+export const caseLabel = (kind:NoticeKind) => kind==='sighting'?'Avistamiento':kind==='finding'?'Hallazgo':'Pérdida';
 export type PublicCase = PublicZone & {
-  id:string; author_alias:string; case_kind:CaseKind; state:'active'|'closed';
+  id:string; author_alias:string; case_kind:NoticeKind; state:'active'|'closed'|null;
+  linked_case_id?:string|null;
+  linked_case_state?:'active'|'closed'|null;
   species:string; description:string; event_kind:'exact'|'approximate'|'unknown';
   event_start:string|null; event_end:string|null; event_end_inclusive:boolean;
   event_zone:string; event_source:EventInput; cell_x:number; cell_y:number;

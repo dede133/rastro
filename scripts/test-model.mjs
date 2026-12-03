@@ -34,6 +34,15 @@ const modes = {
     "persist": true,
     "inContainer": false
   },
+  "--sightings": {
+    "label": "avistamientos",
+    "prefix": "rastro-ras004-test-",
+    "compose": "compose.notices-test.yaml",
+    "test": "tests/sightings.integration.test.ts",
+    "app": true,
+    "persist": true,
+    "inContainer": false
+  },
   "--cases": {
     "label": "edicion y cierre",
     "prefix": "rastro-ras004-test-",

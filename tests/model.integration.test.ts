@@ -48,7 +48,7 @@ test('RAS-002: migraciones, integridad, tiempo, geografía, revisiones y transac
     await t.test('migración limpia, repetida y concurrente; hash y fallo atómico', async () => {
       assert.equal((await pool.query("SELECT to_regclass('notice') present")).rows[0].present,null);
       await Promise.all([migrate(pool),migrate(pool)]); await migrate(pool);
-      assert.equal((await pool.query('SELECT count(*)::int n FROM rastro_migration')).rows[0].n,4);
+      assert.equal((await pool.query('SELECT count(*)::int n FROM rastro_migration')).rows[0].n,5);
       assert.deepEqual((await pool.query('SELECT * FROM grid_configuration')).rows[0],{version:1,srid:25831,cell_size_m:500,origin_x:0,origin_y:0});
       const directory = await mkdtemp(path.join(tmpdir(),'rastro-ras002-migration-'));
       const url = pathToFileURL(directory + path.sep);
@@ -62,7 +62,7 @@ test('RAS-002: migraciones, integridad, tiempo, geografía, revisiones y transac
         await writeFile(new URL('0002_failure.sql',url),'CREATE TABLE must_rollback(id integer); SELECT 1/0;');
         await assert.rejects(migrate(pool,url));
         assert.equal((await pool.query("SELECT to_regclass('must_rollback') present")).rows[0].present,null);
-        assert.equal((await pool.query('SELECT count(*)::int n FROM rastro_migration')).rows[0].n,4);
+        assert.equal((await pool.query('SELECT count(*)::int n FROM rastro_migration')).rows[0].n,5);
       } finally {
         await unlink(new URL('0002_failure.sql',url)).catch(() => {});
         await rmdir(directory);
@@ -86,7 +86,7 @@ test('RAS-002: migraciones, integridad, tiempo, geografía, revisiones y transac
       await rejectedSQL("UPDATE notice SET kind='sighting' WHERE id=$1",[idA]);
       await rejectedSQL("UPDATE animal_case SET kind='sighting' WHERE notice_id=$1",[idA]);
       await rejectedSQL('INSERT INTO animal_case(notice_id) VALUES($1)',[randomUUID()],'23503');
-      await rejectedSQL('DELETE FROM animal_case WHERE notice_id=$1',[idA],'23503');
+      await rejectedSQL('DELETE FROM animal_case WHERE notice_id=$1',[idA],'23514');
       await rejectedSQL('DELETE FROM private_location WHERE notice_id=$1',[idA],'23503');
       await rejectedSQL('INSERT INTO animal_case(notice_id) VALUES($1)',[idA],'23505');
       await rejectedSQL("UPDATE animal_case SET state='closed' WHERE notice_id=$1",[idA]);

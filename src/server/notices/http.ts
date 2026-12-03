@@ -2,9 +2,9 @@ import 'server-only';
 import type { Pool } from 'pg';
 import type { RastroAuth } from '../auth/auth.ts';
 import { authAccess,AccessError } from '../auth/access.ts';
-import { caseStore,CaseAccessError,CaseConflictError } from '../model/cases.ts';
+import { caseStore,CaseAccessError,CaseConflictError,SightingDestinationError,type NoticeInput } from '../model/cases.ts';
 import { photoResponse } from '../photos/files.ts';
-import { parseRevisions,isRecord,isNoticeId,NoticeValidationError,parseCase,parseLoss,parsePosition,parseQuery } from './validation.ts';
+import { parseRevisions,isRecord,isNoticeId,NoticeValidationError,parseCase,parseLoss,parsePosition,parseQuery,parseSighting } from './validation.ts';
 import { noticeLimits,LimitError } from './limits.ts';
 
 import { withPhotoProcessing,PhotoError,assertPhotoActive } from '../photos/processor.ts';
@@ -15,6 +15,7 @@ const headers=()=>new Headers({'Cache-Control':'no-store','Vary':'Cookie'});
 class NoticeOriginError extends Error {}
 export function noticeFailure(error:unknown) {
   const responseHeaders=headers();
+  if(error instanceof SightingDestinationError)return Response.json({error:'El caso ya no está disponible para vincular un avistamiento. Conserva los campos y revisa su ficha.'},{status:409,headers:responseHeaders});
   if(error instanceof CaseAccessError)return Response.json({error:'Aviso no disponible para esta cuenta.'},{status:404,headers:responseHeaders});
   if(error instanceof CaseConflictError)return Response.json({error:'El aviso ha cambiado desde que lo abriste. Tus cambios no se han guardado. Conserva el texto y vuelve a abrir el aviso para revisar la versión actual.'},{status:409,headers:responseHeaders});
   if(error instanceof DOMException&&error.name==='AbortError')return Response.json({error:'La solicitud se ha cancelado.'},{status:400,headers:responseHeaders});
@@ -36,10 +37,11 @@ async function json(request:Request) {
     try {return JSON.parse(new TextDecoder().decode(bytes)) as unknown;} catch {throw new NoticeValidationError({form:'No se han podido leer los datos del formulario.'});}
   } finally {reader.releaseLock();}
 }
-export function noticeHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=noticeLimits(),scope:'losses'|'cases'='losses') {
+export function noticeHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=noticeLimits(),scope:'losses'|'cases'|'sightings'='losses') {
   const onlyKind=scope==='losses'?'loss':undefined;
   const store=caseStore(pool,onlyKind);
-  const parse=scope==='losses'?(value:unknown)=>({...parseLoss(value),kind:'loss' as const}):parseCase;
+  const parse:(value:unknown)=>NoticeInput=scope==='losses'?(value:unknown)=>({...parseLoss(value),kind:'loss' as const}):scope==='sightings'?parseSighting:parseCase;
+  const create=(actor:string,input:NoticeInput)=>input.kind==='sighting'?store.createSighting(actor,input):store.create(actor,input);
   async function active(request:Request,responseHeaders:Headers,checkOrigin=true) {
     if(checkOrigin && request.headers.get('origin')!=='http://localhost:3000') throw new NoticeOriginError();
     const result=await authAccess(pool,typeof auth==='function'?auth():auth).resolve(request.headers);
@@ -81,9 +83,9 @@ export function noticeHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=noti
             // Frontera de guardado: no iniciar escrituras tras una cancelación.
             // Una vez iniciada esa fase se conserva la política de COMMIT incierto.
             assertPhotoActive(request.signal);
-            return treated?publishPhoto(pool,account.id,input,treated):store.create(account.id,input);
+            return treated?publishPhoto(pool,account.id,input,treated):create(account.id,input);
           },request.signal)
-          :await store.create(account.id,parse(await json(request)));
+          :await create(account.id,parse(await json(request)));
         return Response.json({id},{status:201,headers:responseHeaders});
       } catch(error) {return noticeFailure(error);}
     },
@@ -101,6 +103,17 @@ export function noticeHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=noti
     async list(request:Request) {
       try {const query=parseQuery(new URL(request.url));return Response.json(await store.listPublic(query.page,query.origin,query.radius),{headers:headers()});}
       catch(error) {return noticeFailure(error);}
+    },
+    async linked(request:Request,id:string) {
+      try {
+        if(!isNoticeId(id))throw new CaseAccessError();
+        const destination=await store.readPublic(id);
+        if(!destination || destination.case_kind==='sighting')throw new CaseAccessError();
+        const url=new URL(request.url);
+        if([...url.searchParams.keys()].some(key=>key!=='page'))throw new NoticeValidationError({form:'Filtro no admitido.'});
+        const {page}=parseQuery(url);
+        return Response.json(await store.linkedSightings(id,page),{headers:headers()});
+      }catch(error){return noticeFailure(error);}
     },
     async image(request:Request,id:string) {
       try {

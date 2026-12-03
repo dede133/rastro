@@ -128,3 +128,26 @@ recarga explícita, guardado con teclado, cancelación y confirmación de cierre
 a 1280 × 720 y 360 × 800. Capturas locales en `test-results/ras005`, ignoradas.
 No completa OAuth, MapTiler real ni el estudio de usabilidad RNF06. La validación
 manual conjunta del incremento anterior queda a cargo de Roger.
+
+
+## Avistamientos
+
+`npm run test:sightings` usa recursos Docker aislados y sesiones sintéticas.
+Comprueba publicación independiente y vinculada, incertidumbre temporal, permisos,
+validación, cuotas compartidas, fotografías tratadas, consulta y privacidad.
+Incluye destinos inexistentes, avistamientos usados como destino, casos ocultos
+y cerrados, rollback diferido de aviso/relación/posición/foto y carreras con cierre
+u ocultación bajo bloqueo real. La consulta de relacionados comprueba orden,
+paginación de 25 y visibilidad propia. La recreación y migración repetida comparan
+las tablas, incluida la relación nueva.
+
+Chromium recorre los formularios y fichas a 1280 × 720 y 360 × 800, publicación
+con/sin foto, teclado, errores sin perder campos ni selección de imagen y conversión
+explícita a independiente tras perder disponibilidad el destino. Google no se
+contacta y MapTiler no se configura: no acreditan integraciones reales ni RNF06/07.
+
+La regresión `test:quotas` cubre además `/avistamientos/nuevo?caso=…` mediante
+HTML y RSC: acceso normal, presupuesto compartido con API/fichas, parámetros y
+cabeceras falsas sin evasión, y 429 previo al render. Un bloqueo de `notice` en
+PostgreSQL retiene una consulta de control permitida; las peticiones limitadas
+responden sin añadir consultas bloqueadas. Usa límites pequeños en Docker aislado.

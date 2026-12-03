@@ -208,3 +208,37 @@ de publicación por cuenta; la lectura privada comparte el de previsualización.
 Las respuestas privadas son `no-store` y `Vary: Cookie`. Guardado y cierre solo
 se confirman tras resolver la transacción; un error SQL devuelve fallo genérico.
 Este incremento no incorpora avistamientos, sugerencias, mensajes ni moderación.
+
+
+## Avistamientos
+
+La migración 0005 añade `sighting`, con una relación opcional a `animal_case`.
+Sustituye la FK inversa exclusiva de casos por triggers diferidos que comprueban
+la totalidad, exclusividad y correspondencia del subtipo, tanto al insertar como
+al cambiar o borrar sus referencias. Conserva la FK inversa a posición privada y
+las garantías de cuadrícula. Las migraciones anteriores permanecen intactas.
+
+`createSighting` guarda aviso, subtipo, posición y foto opcional en una transacción.
+Comprueba cuenta activa y, para vincular, bloquea compartidamente la fila del aviso
+de destino antes de leer su subtipo y estado. Debe ser pérdida o hallazgo visible
+y activo; cierre y ocultación escriben la misma fila. Un destino no disponible
+produce 409 sin crear un aviso independiente. Continuar como independiente exige
+una acción explícita en el formulario y conserva los campos y la foto seleccionada.
+
+Se reutilizan recepción, proceso de imágenes, almacenamiento y presupuestos de
+publicación existentes. Las proyecciones públicas seleccionan únicamente zona de
+500 × 500 m y campos autorizados. En avistamientos `state` es nulo; el identificador
+y estado del caso vinculado solo se incluyen si sigue visible. Ocultar el caso
+no oculta el avistamiento ni su foto, y cerrarlo no lo retira de la búsqueda.
+Las respuestas antiguas de casos y `/api/losses` conservan sus campos y restricciones.
+Edición y cierre siguen restringidos a los casos propios, sin ampliar su alcance.
+
+La ficha del caso consulta avistamientos visibles, hasta 25 por página, ordenados
+por publicación descendente e identificador ascendente. Listado y mapa generales
+comparten resultados: casos activos y avistamientos visibles. Pérdida usa círculo
+lleno, hallazgo círculo hueco y avistamiento rombo, con etiquetas y leyenda textual.
+
+La entrada Node aplica el presupuesto público TCP existente también a
+`/avistamientos/nuevo`, antes de que Next renderice o consulte el caso. Incluye
+HTML y RSC y comparte identidad/presupuesto con las consultas ya protegidas;
+los parámetros y las cabeceras de IP del cliente no alteran la cuota.

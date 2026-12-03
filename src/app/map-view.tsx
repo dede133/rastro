@@ -2,10 +2,10 @@
 import { useEffect,useRef,useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Map as LibreMap,GeoJSONSource } from 'maplibre-gl';
-import type { Position,PublicZone,CaseKind } from '../shared/cases.ts';
+import type { Position,PublicZone,NoticeKind } from '../shared/cases.ts';
 import { mapFailureMessage } from '../shared/maps.ts';
 
-type Zone=PublicZone & {id?:string;case_kind?:CaseKind};
+type Zone=PublicZone & {id?:string;case_kind?:NoticeKind};
 type Props={zones:Zone[];selectedPoint?:Position;onPick?:(point:Position)=>void};
 const emptyStyle={version:8 as const,sources:{},layers:[{id:'background',type:'background' as const,paint:{'background-color':'#e8eee9'}}]};
 function features(zones:Zone[],point?:Position) {
@@ -71,16 +71,18 @@ export function MapView({zones,selectedPoint,onPick}:Props) {
         instance.on('load',()=>{
           if(disposed||!instance)return;
           instance.addSource('zones',{type:'geojson',data:features(latest.current.zones,latest.current.selectedPoint)});
-          instance.addLayer({id:'public-zones',type:'fill',source:'zones',filter:['==','$type','Polygon'],paint:{'fill-color':['match',['get','caseKind'],'finding','#65451e','#315d47'],'fill-opacity':0.18}});
-          instance.addLayer({id:'zone-boundary',type:'line',source:'zones',filter:['==','$type','Polygon'],paint:{'line-color':['match',['get','caseKind'],'finding','#65451e','#315d47'],'line-width':2}});
-          instance.addLayer({id:'public-centers',type:'circle',source:'zones',filter:['==','$type','Point'],paint:{'circle-radius':['match',['get','caseKind'],'finding',9,7],'circle-color':['case',['has','privateSelection'],'#a95520',['match',['get','caseKind'],'finding','#fff','#315d47']],'circle-stroke-width':['match',['get','caseKind'],'finding',4,2],'circle-stroke-color':['match',['get','caseKind'],'finding','#65451e','#fff']}});
+          instance.addLayer({id:'public-zones',type:'fill',source:'zones',filter:['==','$type','Polygon'],paint:{'fill-color':['match',['get','caseKind'],'finding','#65451e','sighting','#364870','#315d47'],'fill-opacity':0.18}});
+          instance.addLayer({id:'zone-boundary',type:'line',source:'zones',filter:['==','$type','Polygon'],paint:{'line-color':['match',['get','caseKind'],'finding','#65451e','sighting','#364870','#315d47'],'line-width':2}});
+          instance.addLayer({id:'public-centers',type:'circle',source:'zones',filter:['all',['==','$type','Point'],['!=','caseKind','sighting']],paint:{'circle-radius':['match',['get','caseKind'],'finding',9,7],'circle-color':['case',['has','privateSelection'],'#a95520',['match',['get','caseKind'],'finding','#fff','#315d47']],'circle-stroke-width':['match',['get','caseKind'],'finding',4,2],'circle-stroke-color':['match',['get','caseKind'],'finding','#65451e','#fff']}});
+          instance.addImage('sighting-diamond',{width:20,height:20,data:new Uint8Array(Array.from({length:400},(_,i)=>{const x=i%20,y=Math.floor(i/20);return Math.abs(x-9.5)+Math.abs(y-9.5)<=9?[54,72,112,255]:[0,0,0,0];}).flat())});
+          instance.addLayer({id:'sighting-centers',type:'symbol',source:'zones',filter:['all',['==','$type','Point'],['==','caseKind','sighting']],layout:{'icon-image':'sighting-diamond','icon-allow-overlap':true}});
           frameZones(instance,latest.current.zones);
         });
         instance.on('click',event=>{
           if(latest.current.onPick)latest.current.onPick({longitude:event.lngLat.lng,latitude:event.lngLat.lat});
           else {
             if(!instance?.getLayer('public-centers'))return;
-            const hit=instance?.queryRenderedFeatures(event.point,{layers:['public-centers']})[0];
+            const hit=instance?.queryRenderedFeatures(event.point,{layers:['public-centers','sighting-centers']})[0];
             if(hit?.properties?.id)router.push('/avisos/'+encodeURIComponent(hit.properties.id));
           }
         });
@@ -92,7 +94,7 @@ export function MapView({zones,selectedPoint,onPick}:Props) {
   return <div className="map-block">
     {problem&&<p className="map-notice" role="status">{problem}</p>}
     <div ref={container} className="map-canvas" data-map-ready={ready} />
-    {!onPick&&<ul className="map-legend" aria-label="Tipos de caso"><li><span className="type-symbol loss" aria-hidden="true"/>Pérdida · círculo verde lleno</li><li><span className="type-symbol finding" aria-hidden="true"/>Hallazgo · círculo marrón hueco</li></ul>}
+    {!onPick&&<ul className="map-legend" aria-label="Tipos de aviso"><li><span className="type-symbol loss" aria-hidden="true"/>Pérdida · círculo verde lleno</li><li><span className="type-symbol finding" aria-hidden="true"/>Hallazgo · círculo marrón hueco</li><li><span className="type-symbol sighting" aria-hidden="true"/>Avistamiento · rombo azul</li></ul>}
     <p className="hint">Ubicación pública aproximada de 500 × 500 m.{onPick?' El punto naranja es tu selección privada. Desplaza el mapa con las flechas y usa el botón para elegir su centro.':zones.length===1?' El punto representa el centro de esta zona, no un lugar preciso.':' Abre los avisos desde el listado.'}</p>
     <div className="map-actions">
       {onPick&&<button type="button" disabled={!ready} className="secondary" onClick={()=>{const center=map.current?.getCenter();if(center)onPick({longitude:center.lng,latitude:center.lat});}}>Usar centro del mapa</button>}
