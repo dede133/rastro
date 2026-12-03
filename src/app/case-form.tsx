@@ -3,19 +3,22 @@ import { useRouter } from 'next/navigation';
 import { useEffect,useRef,useState } from 'react';
 import type { EventInput } from '../server/model/time.ts';
 import type { CaseErrors,CaseKind,Position,PublicZone } from '../shared/cases.ts';
+import type { OwnCase } from '../shared/own-case.ts';
+import Link from 'next/link';
 import { MapView } from './map-view';
 
-export function CaseForm({caseKind}:{caseKind:CaseKind}) {
+export function CaseForm({caseKind,initial}:{caseKind:CaseKind;initial?:OwnCase}) {
+  const source=initial?.event,editing=!!initial;
   const router=useRouter(),finding=caseKind==='finding';
-  const [account,setAccount]=useState('loading'),[kind,setKind]=useState('unknown'),[approximation,setApproximation]=useState('day');
-  const [longitude,setLongitude]=useState(''),[latitude,setLatitude]=useState('');
+  const [account,setAccount]=useState('loading'),[kind,setKind]=useState(source?.kind??'unknown'),[approximation,setApproximation]=useState(source?.kind==='approximate'&&!('day' in source)?'range':'day');
+  const [longitude,setLongitude]=useState(initial?String(initial.position.longitude):''),[latitude,setLatitude]=useState(initial?String(initial.position.latitude):'');
   const [zone,setZone]=useState<PublicZone|null>(null),[previewError,setPreviewError]=useState('');
   const [busy,setBusy]=useState(false),[errors,setErrors]=useState<CaseErrors>({});
   const [photo,setPhoto]=useState<File|null>(null),[photoPreview,setPhotoPreview]=useState(''),[photoClientError,setPhotoClientError]=useState('');
   const photoInput=useRef<HTMLInputElement>(null);
   useEffect(()=>()=>{if(photoPreview)URL.revokeObjectURL(photoPreview);},[photoPreview]);
   function selectPhoto(file:File|null){setPhoto(file);setPhotoPreview(file?URL.createObjectURL(file):'');setPhotoClientError(file&&(file.size>10_000_000||file.size===0)?'La fotografía debe ocupar entre 1 y 10.000.000 bytes.':file&&file.type!==''&&file.type!=='application/octet-stream'&&!['image/jpeg','image/png','image/webp'].includes(file.type)?'Selecciona una fotografía JPEG, PNG o WebP estática.':'');setErrors(previous=>{const updated={...previous};delete updated.photo;return updated;});}
-  const errorSummary=useRef<HTMLDivElement>(null),operation=useRef(false);
+  const errorSummary=useRef<HTMLDivElement>(null),operation=useRef(false),eventEdited=useRef(false);
   useEffect(()=>{const controller=new AbortController();void fetch('/api/session',{cache:'no-store',signal:controller.signal}).then(async response=>{if(!response.ok)throw new Error();return response.json();}).then(value=>setAccount(value.state)).catch(()=>{if(!controller.signal.aborted)setAccount('error');});return()=>controller.abort();},[]);
   useEffect(()=>{
     if(!longitude.trim()||!latitude.trim()||!Number.isFinite(Number(longitude))||!Number.isFinite(Number(latitude))||account!=='active')return;
@@ -42,29 +45,31 @@ export function CaseForm({caseKind}:{caseKind:CaseKind}) {
       :approximation==='day'?{kind:'approximate',day:text('day'),zone:text('zone')}:{kind:'approximate',start:instant('start'),end:instant('end'),zone:text('zone')};
     let saved=false;
     try {
-      const payload=JSON.stringify({kind:caseKind,species:text('species'),description:text('description'),event,
-        position:{longitude:longitude.trim()?Number(longitude):null,latitude:latitude.trim()?Number(latitude):null}});
+      const input={species:text('species'),description:text('description'),event:initial&&!eventEdited.current?initial.event:event,
+        position:{longitude:longitude.trim()?Number(longitude):null,latitude:latitude.trim()?Number(latitude):null}};
+      const payload=JSON.stringify(initial?{input,revisions:initial.revisions}:{...input,kind:caseKind});
       let submission:FormData|undefined;
       if(photo){submission=new FormData();submission.set('payload',payload);submission.set('photo',photo);}
-      const response=await fetch('/api/cases',{method:'POST',...(submission?{body:submission}:{headers:{'Content-Type':'application/json'},body:payload})});
+      const response=await fetch(initial?'/api/cases/'+initial.id:'/api/cases',{method:initial?'PATCH':'POST',...(submission?{body:submission}:{headers:{'Content-Type':'application/json'},body:payload})});
       const result=await response.json();
       if(!response.ok){setErrors(result.fields??{form:result.error??'No se pudo publicar. Vuelve a intentarlo.'});return;}
-      saved=true;router.push('/avisos/'+result.id);
-    }catch{setErrors({form:'No se pudo confirmar el guardado. Comprueba el listado antes de volver a publicar.'});}
+      saved=true;router.push('/avisos/'+result.id);router.refresh();
+    }catch{setErrors({form:editing?'No se pudo confirmar el guardado. Conserva tus cambios y consulta la ficha para comprobar su estado.':'No se pudo confirmar el guardado. Comprueba el listado antes de volver a publicar.'});}
     finally{if(!saved){operation.current=false;setBusy(false);requestAnimationFrame(()=>errorSummary.current?.focus());}}
   }
   const point=longitude.trim()&&latitude.trim()&&Number.isFinite(Number(longitude))&&Number.isFinite(Number(latitude))?{longitude:Number(longitude),latitude:Number(latitude)}:undefined;
-  if(account==='loading')return <p role="status">Comprobando si puedes publicar…</p>;
+  if(account==='loading')return <p role="status">{editing?'Comprobando si puedes editar…':'Comprobando si puedes publicar…'}</p>;
   if(account==='error')return <p role="alert">No se pudo comprobar la cuenta. <button type="button" onClick={()=>window.location.reload()}>Volver a comprobar</button></p>;
   if(account!=='active')return <p className="form-intro">{account==='suspended'?'La cuenta no está activa.':'Inicia sesión con Google para publicar un caso.'} Puedes consultar los avisos sin identificarte.</p>;
-  const timeInput=(name:string,label:string)=><div className="field-row"><label>{label}<input id={name} name={name} type="datetime-local" step="0.001" aria-describedby="event-help event-error" /></label><label>Desfase UTC (opcional)<input name={name+'Offset'} placeholder="+02:00" aria-describedby="event-help" /></label></div>;
-  return <form noValidate onInput={event=>{const target=event.target;if(target instanceof HTMLInputElement||target instanceof HTMLSelectElement||target instanceof HTMLTextAreaElement)clearField(target.name);}} onSubmit={event=>{event.preventDefault();void publish(event.currentTarget);}}>
-    {Object.keys(errors).length>0&&<div ref={errorSummary} tabIndex={-1} className="error-summary" role="alert"><h2>No se ha confirmado la publicación</h2>{errors.form&&<p>{errors.form}</p>}<ul>{Object.entries(errors).filter(([key])=>key!=='form').map(([key,value])=><li key={key}><a href={'#'+key}>{value}</a></li>)}</ul></div>}
+  const originalInstant=(name:'at'|'start'|'end')=>source?.kind==='exact'&&name==='at'?source.at:source?.kind==='approximate'&&'start' in source&&name!=='at'?source[name]:undefined;
+  const timeInput=(name:'at'|'start'|'end',label:string)=><div className="field-row"><label>{label}<input id={name} name={name} type="datetime-local" defaultValue={originalInstant(name)?.local} step="0.001" aria-describedby="event-help event-error" /></label><label>Desfase UTC (opcional)<input name={name+'Offset'} defaultValue={originalInstant(name)?.offset} placeholder="+02:00" aria-describedby="event-help" /></label></div>;
+  return <form noValidate onInput={event=>{const target=event.target;if(target instanceof HTMLInputElement||target instanceof HTMLSelectElement||target instanceof HTMLTextAreaElement){if(!['species','description','longitude','latitude','photo'].includes(target.name))eventEdited.current=true;clearField(target.name);}}} onSubmit={event=>{event.preventDefault();void publish(event.currentTarget);}}>
+    {Object.keys(errors).length>0&&<div ref={errorSummary} tabIndex={-1} className="error-summary" role="alert"><h2>{editing?'No se han guardado los cambios':'No se ha confirmado la publicación'}</h2>{editing&&<p><Link href={'/avisos/'+initial.id+'/editar'} onClick={event=>{event.preventDefault();window.location.reload();}}>Volver a cargar la versión actual (descarta lo escrito)</Link></p>}{errors.form&&<p>{errors.form}</p>}<ul>{Object.entries(errors).filter(([key])=>key!=='form').map(([key,value])=><li key={key}><a href={'#'+key}>{value}</a></li>)}</ul></div>}
     <fieldset disabled={busy} className="form-fields"><legend>El animal</legend>
-      <label htmlFor="species">Especie</label><input id="species" name="species" maxLength={80} list="species-options" aria-invalid={!!errors.species} aria-describedby="species-help species-error" /><datalist id="species-options"><option value="Perro"/><option value="Gato"/><option value="Desconocida"/></datalist><p id="species-help" className="hint">Escribe la especie; si no la sabes, indica «Desconocida».</p>{errors.species&&<p id="species-error" className="field-error">{errors.species}</p>}
-      <label htmlFor="description">Descripción</label><textarea id="description" name="description" rows={5} maxLength={4000} aria-invalid={!!errors.description} aria-describedby="description-help description-error"/><p id="description-help" className="hint">Explica sus rasgos y las circunstancias {finding?'del hallazgo':'de la pérdida'}. Este texto será público; evita incluir teléfonos, correos y direcciones precisas.</p>{errors.description&&<p id="description-error" className="field-error">{errors.description}</p>}
+      <label htmlFor="species">Especie</label><input id="species" name="species" defaultValue={initial?.species} maxLength={80} list="species-options" aria-invalid={!!errors.species} aria-describedby="species-help species-error" /><datalist id="species-options"><option value="Perro"/><option value="Gato"/><option value="Desconocida"/></datalist><p id="species-help" className="hint">Escribe la especie; si no la sabes, indica «Desconocida».</p>{errors.species&&<p id="species-error" className="field-error">{errors.species}</p>}
+      <label htmlFor="description">Descripción</label><textarea id="description" name="description" defaultValue={initial?.description} rows={5} maxLength={4000} aria-invalid={!!errors.description} aria-describedby="description-help description-error"/><p id="description-help" className="hint">Explica sus rasgos y las circunstancias {finding?'del hallazgo':'de la pérdida'}. Este texto será público; evita incluir teléfonos, correos y direcciones precisas.</p>{errors.description&&<p id="description-error" className="field-error">{errors.description}</p>}
     </fieldset>
-    <fieldset disabled={busy} className="form-fields"><legend>Fotografía (opcional)</legend>
+    {editing?<p className="hint">La fotografía actual se conserva. Este formulario no permite sustituirla ni retirarla.</p>:<fieldset disabled={busy} className="form-fields"><legend>Fotografía (opcional)</legend>
       <label htmlFor="photo">Fotografía del animal</label><input ref={photoInput} id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" onChange={event=>selectPhoto(event.currentTarget.files?.[0]??null)} aria-invalid={!!(errors.photo||photoClientError)} aria-describedby="photo-help photo-error"/>
       <p id="photo-help" className="hint">Una imagen JPEG, PNG o WebP estática de hasta 10.000.000 bytes y 50.000.000 píxeles. Será pública: evita personas, contactos y direcciones visibles. Se retirarán sus metadatos, incluida la ubicación GPS.</p>
       {photoPreview&&<div className="photo-preview">
@@ -73,12 +78,12 @@ export function CaseForm({caseKind}:{caseKind:CaseKind}) {
         <div className="photo-actions"><button type="button" onClick={()=>photoInput.current?.click()}>Cambiar fotografía</button><button type="button" onClick={()=>{selectPhoto(null);if(photoInput.current)photoInput.current.value='';}}>Retirar fotografía</button></div>
       </div>}
       {(errors.photo||photoClientError)&&<p id="photo-error" className="field-error">{errors.photo||photoClientError}</p>}
-    </fieldset>
+    </fieldset>}
     <fieldset disabled={busy} className="form-fields"><legend>{finding?'Cuándo lo encontraste':'Cuándo se perdió'}</legend>
-      <label htmlFor="event">Precisión del momento</label><select id="event" value={kind} onChange={event=>setKind(event.target.value)} aria-invalid={!!errors.event} aria-describedby="event-help event-error"><option value="unknown">No conozco el momento</option><option value="exact">Momento exacto</option><option value="approximate">Momento aproximado</option></select>
-      <label>Zona horaria<input name="zone" defaultValue="Europe/Madrid" aria-describedby="event-help"/></label>
+      <label htmlFor="event">Precisión del momento</label><select id="event" value={kind} onChange={event=>{eventEdited.current=true;setKind(event.target.value as EventInput['kind']);}} aria-invalid={!!errors.event} aria-describedby="event-help event-error"><option value="unknown">No conozco el momento</option><option value="exact">Momento exacto</option><option value="approximate">Momento aproximado</option></select>
+      <label>Zona horaria<input name="zone" defaultValue={source?.zone??"Europe/Madrid"} aria-describedby="event-help"/></label>
       {kind==='exact'&&timeInput('at','Fecha y hora')}
-      {kind==='approximate'&&<><label>Aproximación<select value={approximation} onChange={event=>setApproximation(event.target.value)}><option value="day">Un día, sin hora conocida</option><option value="range">Un intervalo</option></select></label>{approximation==='day'?<label>Día aproximado<input name="day" type="date"/></label>:<>{timeInput('start','Inicio del intervalo')}{timeInput('end','Final del intervalo')}</>}</>}
+      {kind==='approximate'&&<><label>Aproximación<select value={approximation} onChange={event=>{eventEdited.current=true;setApproximation(event.target.value);}}><option value="day">Un día, sin hora conocida</option><option value="range">Un intervalo</option></select></label>{approximation==='day'?<label>Día aproximado<input name="day" type="date" defaultValue={source?.kind==='approximate'&&'day' in source?source.day:undefined}/></label>:<>{timeInput('start','Inicio del intervalo')}{timeInput('end','Final del intervalo')}</>}</>}
       <p id="event-help" className="hint">Se conserva la precisión indicada. No se inventa una hora para un día completo. Si una hora se repite por el cambio horario, indica el desfase UTC válido (p. ej., +02:00 o +01:00).</p>{errors.event&&<p id="event-error" className="field-error">{errors.event}</p>}
     </fieldset>
     <fieldset disabled={busy} className="form-fields"><legend>{finding?'Dónde lo encontraste':'Dónde se perdió'}</legend>
@@ -87,6 +92,6 @@ export function CaseForm({caseKind}:{caseKind:CaseKind}) {
       <div className="field-row"><label htmlFor="position">Latitud<input id="position" name="latitude" type="number" step="any" value={latitude} onChange={event=>changeCoordinate('latitude',event.target.value)} aria-invalid={!!errors.position} aria-describedby="position-help position-error"/></label><label>Longitud<input name="longitude" type="number" step="any" value={longitude} onChange={event=>changeCoordinate('longitude',event.target.value)} aria-describedby="position-help position-error"/></label></div>
       {zone&&<p className="hint" role="status">La zona verde es la que se publicará. La precisión pública puede diferir hasta unos 354 m del punto elegido.</p>}{previewError&&<p role="status">{previewError}</p>}{errors.position&&<p id="position-error" className="field-error">{errors.position}</p>}
     </fieldset>
-    <button type="submit" disabled={busy}>{busy?'Guardando…':finding?'Publicar hallazgo':'Publicar pérdida'}</button><p className="hint">Se confirmará la publicación solo después de guardarla.</p>
+    <button type="submit" disabled={busy}>{busy?'Guardando…':editing?'Guardar cambios':finding?'Publicar hallazgo':'Publicar pérdida'}</button><p className="hint">Se confirmará el guardado solo después de completarlo.</p>
   </form>;
 }

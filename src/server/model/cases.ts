@@ -13,6 +13,9 @@ export type LossInput = { species: string; description: string; position: Positi
 export type CaseInput = LossInput & {kind:CaseKind};
 export type Revisions = { publicRevision: number; privateRevision: number };
 
+export class CaseAccessError extends Error {}
+export class CaseConflictError extends Error {}
+
 function validText(value: string, max: number) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > max) throw new Error('Texto inválido.');
   return value.trim();
@@ -68,18 +71,18 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind) {
         return id; // La promesa de transacción resuelve después de COMMIT.
       });
     },
-    // Sustitución interna con autoría y revisiones; todavía sin interfaz pública.
+    // Sustitución con autoría y revisiones; conserva estado, visibilidad y fotografía.
     async replace(actorId: string, id: string, expected: Revisions, input: LossInput) {
       const data = validate(input);
       return db.transaction(async tx => {
         await active(tx, actorId);
         const [before] = await tx.select().from(notices).where(eq(notices.id, id)).for('update');
         const [caseRow] = await tx.select().from(cases).where(eq(cases.noticeId,id));
-        if (!before || before.authorId !== actorId || (onlyKind && caseRow?.kind!==onlyKind)) throw new Error('Recurso no autorizado.');
+        if (!before || before.authorId !== actorId || (onlyKind && caseRow?.kind!==onlyKind)) throw new CaseAccessError('Recurso no autorizado.');
         const [location] = await tx.select({ revision: privateLocations.privateRevision,
           longitude: sql<number>`ST_X(${privateLocations.position})`, latitude: sql<number>`ST_Y(${privateLocations.position})`,
         }).from(privateLocations).where(eq(privateLocations.noticeId, id));
-        if (before.publicRevision !== expected.publicRevision || location.revision !== expected.privateRevision) throw new Error('Revisión desactualizada.');
+        if (before.publicRevision !== expected.publicRevision || location.revision !== expected.privateRevision) throw new CaseConflictError('Revisión desactualizada.');
         const cell = await projected(tx, input.position);
         const publicChanged = before.species !== data.species || before.description !== data.description
           || canonical(before.eventSource) !== canonical(data.eventSource) || before.cellX !== cell.cellX || before.cellY !== cell.cellY;
@@ -89,6 +92,32 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind) {
         if (publicChanged) await tx.update(notices).set({ ...data, ...cell,
           publicRevision: before.publicRevision + 1, publicUpdatedAt: sql`clock_timestamp()` }).where(eq(notices.id, id));
         return { publicRevision: before.publicRevision + Number(publicChanged), privateRevision: location.revision + Number(privateChanged) };
+      });
+    },
+    async readOwn(actorId: string, id: string) {
+      return db.transaction(async tx => {
+        await active(tx, actorId);
+        // La misma fila serializa lectura, sustitución y cierre.
+        const [notice] = await tx.select().from(notices).where(eq(notices.id,id)).for('share');
+        const [animalCase] = await tx.select().from(cases).where(eq(cases.noticeId,id));
+        if (!notice || notice.authorId!==actorId || !animalCase || (onlyKind && animalCase.kind!==onlyKind)) throw new CaseAccessError();
+        const [location] = await tx.select({longitude:sql<number>`ST_X(${privateLocations.position})`,latitude:sql<number>`ST_Y(${privateLocations.position})`,privateRevision:privateLocations.privateRevision}).from(privateLocations).where(eq(privateLocations.noticeId,id));
+        return {id,kind:animalCase.kind,state:animalCase.state,species:notice.species,description:notice.description,event:notice.eventSource,
+          position:{longitude:location.longitude,latitude:location.latitude},revisions:{publicRevision:notice.publicRevision,privateRevision:location.privateRevision}};
+      });
+    },
+    async close(actorId: string, id: string, expected: Revisions) {
+      return db.transaction(async tx => {
+        await active(tx, actorId);
+        const [notice] = await tx.select().from(notices).where(eq(notices.id,id)).for('update');
+        const [animalCase] = await tx.select().from(cases).where(eq(cases.noticeId,id));
+        if (!notice || notice.authorId!==actorId || !animalCase || (onlyKind && animalCase.kind!==onlyKind)) throw new CaseAccessError();
+        // Un reintento autorizado conserva fecha y revisiones del primer cierre.
+        if (animalCase.state==='closed') return;
+        const [location] = await tx.select().from(privateLocations).where(eq(privateLocations.noticeId,id));
+        if (notice.publicRevision!==expected.publicRevision || location.privateRevision!==expected.privateRevision) throw new CaseConflictError();
+        await tx.update(cases).set({state:'closed',closedAt:sql`clock_timestamp()`}).where(eq(cases.noticeId,id));
+        await tx.update(notices).set({publicRevision:notice.publicRevision+1,publicUpdatedAt:sql`clock_timestamp()`}).where(eq(notices.id,id));
       });
     },
     async readPublic(id: string) {
@@ -122,7 +151,7 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind) {
           privateUpdatedAt: privateLocations.privateUpdatedAt,
         }).from(privateLocations).innerJoin(notices, eq(notices.id, privateLocations.noticeId))
           .where(and(eq(notices.id, id), eq(notices.authorId, actorId)));
-        if (!own) throw new Error('Recurso no autorizado.');
+        if (!own) throw new CaseAccessError('Recurso no autorizado.');
         return own;
       });
     },

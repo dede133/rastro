@@ -7,6 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { Pool } from 'pg';
+import { CaseConflictError } from '../src/server/model/cases.ts';
 import { lossStore, type LossInput, type Position } from '../src/server/model/losses.ts';
 import { migrate } from '../src/server/model/migrate.ts';
 import { waitForSql } from '../scripts/lib/sql-readiness.ts';
@@ -261,7 +262,7 @@ test('RAS-002: migraciones, integridad, tiempo, geografía, revisiones y transac
         const winner = winners[0], rejected = results[1-winner];
         assert.equal(rejected.status,'rejected');
         if (rejected.status !== 'rejected') throw new Error('Falta rechazo concurrente.');
-        assert.equal(rejected.reason.constructor,Error);
+        assert.equal(rejected.reason.constructor,CaseConflictError);
         assert.equal(rejected.reason.message,'Revisión desactualizada.');
         const expected = {publicRevision:mode === 'private' ? 1 : 2,privateRevision:mode === 'public' ? 1 : 2};
         const success = results[winner]; assert.equal(success.status,'fulfilled');

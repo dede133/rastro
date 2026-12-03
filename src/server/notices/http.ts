@@ -2,9 +2,9 @@ import 'server-only';
 import type { Pool } from 'pg';
 import type { RastroAuth } from '../auth/auth.ts';
 import { authAccess,AccessError } from '../auth/access.ts';
-import { caseStore } from '../model/cases.ts';
+import { caseStore,CaseAccessError,CaseConflictError } from '../model/cases.ts';
 import { photoResponse } from '../photos/files.ts';
-import { isRecord,isNoticeId,NoticeValidationError,parseCase,parseLoss,parsePosition,parseQuery } from './validation.ts';
+import { parseRevisions,isRecord,isNoticeId,NoticeValidationError,parseCase,parseLoss,parsePosition,parseQuery } from './validation.ts';
 import { noticeLimits,LimitError } from './limits.ts';
 
 import { withPhotoProcessing,PhotoError,assertPhotoActive } from '../photos/processor.ts';
@@ -15,11 +15,13 @@ const headers=()=>new Headers({'Cache-Control':'no-store','Vary':'Cookie'});
 class NoticeOriginError extends Error {}
 export function noticeFailure(error:unknown) {
   const responseHeaders=headers();
+  if(error instanceof CaseAccessError)return Response.json({error:'Aviso no disponible para esta cuenta.'},{status:404,headers:responseHeaders});
+  if(error instanceof CaseConflictError)return Response.json({error:'El aviso ha cambiado desde que lo abriste. Tus cambios no se han guardado. Conserva el texto y vuelve a abrir el aviso para revisar la versión actual.'},{status:409,headers:responseHeaders});
   if(error instanceof DOMException&&error.name==='AbortError')return Response.json({error:'La solicitud se ha cancelado.'},{status:400,headers:responseHeaders});
   if(error instanceof PhotoError){if(error.status===503)responseHeaders.set('Retry-After','1');return Response.json({error:error.message,fields:{photo:error.message}},{status:error.status,headers:responseHeaders});}
   if (error instanceof NoticeValidationError) return Response.json({error:error.message,fields:error.fields},{status:400,headers:responseHeaders});
   if (error instanceof NoticeOriginError) return Response.json({error:'Esta solicitud no procede del origen permitido.'},{status:403,headers:responseHeaders});
-  if (error instanceof AccessError) return Response.json({error:error.status===401 ? 'Inicia sesión para publicar un caso.' : 'Tu cuenta no está activa.'},{status:error.status,headers:responseHeaders});
+  if (error instanceof AccessError) return Response.json({error:error.status===401 ? 'Inicia sesión para gestionar un caso.' : 'Tu cuenta no está activa.'},{status:error.status,headers:responseHeaders});
   if (error instanceof LimitError) {responseHeaders.set('Retry-After',String(error.retryAfter));return Response.json({error:error.message},{status:429,headers:responseHeaders});}
   return Response.json({error:'No se pudo completar la solicitud. Vuelve a intentarlo.'},{status:503,headers:responseHeaders});
 }
@@ -38,14 +40,36 @@ export function noticeHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=noti
   const onlyKind=scope==='losses'?'loss':undefined;
   const store=caseStore(pool,onlyKind);
   const parse=scope==='losses'?(value:unknown)=>({...parseLoss(value),kind:'loss' as const}):parseCase;
-  async function active(request:Request,responseHeaders:Headers) {
-    if(request.headers.get('origin')!=='http://localhost:3000') throw new NoticeOriginError();
+  async function active(request:Request,responseHeaders:Headers,checkOrigin=true) {
+    if(checkOrigin && request.headers.get('origin')!=='http://localhost:3000') throw new NoticeOriginError();
     const result=await authAccess(pool,typeof auth==='function'?auth():auth).resolve(request.headers);
     for(const cookie of result.headers.getSetCookie()) responseHeaders.append('set-cookie',cookie);
     if(result.state!=='active') throw new AccessError(result.state==='anonymous'?401:403);
     return result.account;
   }
   return {
+    async own(request:Request,id:string) {
+      try {
+        const responseHeaders=headers(),account=await active(request,responseHeaders,false);
+        limit('preview',account.id);
+        if(!isNoticeId(id))throw new CaseAccessError();
+        const own=await store.readOwn(account.id,id);
+        return Response.json(new URL(request.url).searchParams.get('view')==='actions'?{state:own.state,revisions:own.revisions}:own,{headers:responseHeaders});
+      }catch(error){return noticeFailure(error);}
+    },
+    async update(request:Request,id:string,close=false) {
+      try {
+        const responseHeaders=headers(),account=await active(request,responseHeaders);
+        limit('publish',account.id);
+        if(!isNoticeId(id))throw new CaseAccessError();
+        const value=await json(request);
+        if(!isRecord(value)||Object.keys(value).some(key=>!['revisions',...(close?[]:['input'])].includes(key)))throw new NoticeValidationError({form:'La solicitud contiene campos no admitidos.'});
+        const expected=parseRevisions(value.revisions);
+        if(close)await store.close(account.id,id,expected);
+        else await store.replace(account.id,id,expected,parseLoss(value.input));
+        return Response.json({id},{headers:responseHeaders});
+      }catch(error){return noticeFailure(error);}
+    },
     async publish(request:Request) {
       try {
         const responseHeaders=headers(),account=await active(request,responseHeaders);

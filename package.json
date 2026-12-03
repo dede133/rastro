@@ -23,6 +23,7 @@
     "test:auth": "node scripts/test-model.mjs --auth",
     "test:notices:unit": "node --conditions=react-server --test tests/notices.unit.test.ts",
     "test:notices": "node scripts/test-model.mjs --notices",
+    "test:cases": "node scripts/test-model.mjs --cases",
     "test:maps": "node scripts/test-model.mjs --maps",
     "test:quotas:unit": "node --test tests/quotas.unit.test.ts",
     "test:quotas": "node scripts/test-model.mjs --quotas",

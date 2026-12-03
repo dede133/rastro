@@ -12,7 +12,8 @@ Aviso, caso y posición privada se guardan en una transacción. Las claves
 foráneas diferidas impiden avisos incompletos. El servidor comprueba cuenta
 activa y autoría; el rol administrativo no permite consultar posiciones ajenas.
 Las operaciones internas de sustitución comprueban revisiones y bloquean filas.
-Un fallo revierte datos y revisiones. La interfaz de edición y cierre aún no existe.
+Un fallo revierte datos y revisiones. El autor edita y cierra desde su ficha;
+la posición para editar se obtiene mediante una consulta privada autenticada.
 
 Las migraciones aplicadas se identifican mediante SHA-256 del SQL normalizado
 a LF. No editar una migración aplicada: los cambios de esquema requieren otra
@@ -169,4 +170,41 @@ solo navega a `/avisos/{id}` después de recibir el guardado confirmado. La fich
 listado y GeoJSON público incluyen el tipo; pérdidas usan centros verdes llenos y
 hallazgos centros marrones huecos, con leyenda textual. La consulta conjunta mantiene
 25 resultados por página, orden y radio sobre centros públicos. No añade filtros
-avanzados, edición, cierre público ni las funcionalidades de tareas posteriores.
+avanzados ni las funcionalidades de tareas posteriores.
+
+
+## Edición y cierre propios
+
+GET `/api/cases/{id}/own` entrega una instantánea privada solo al autor con cuenta
+activa: campos editables, posición y ambas revisiones. La lectura bloquea la fila
+del aviso de forma compartida; edición y cierre usan esa misma fila en exclusiva.
+La ficha usa la variante `?view=actions`, que solo entrega estado y revisiones;
+no descarga la posición precisa. La página `/avisos/{id}/editar` carga los datos
+completos por HTTP privado en el cliente:
+no los incorpora al HTML ni a las proyecciones públicas. Las acciones de ficha se
+muestran tras comprobar sesión y autoría; los permisos se vuelven a comprobar en
+cada operación del servidor. Administración no tiene excepción por rol.
+
+PATCH `/api/cases/{id}` reutiliza validación y sustitución del modelo con
+`{input,revisions}`; no acepta autor, tipo, estado, visibilidad ni fotografía.
+Mantiene publicación, visibilidad administrativa y foto. El formulario compartido
+precarga la incertidumbre temporal original y conserva los campos ante errores.
+Si el momento no se toca, reenvía su entrada original para evitar que la
+normalización visual de `datetime-local` produzca una actualización pública.
+Una revisión pública o privada desactualizada da 409 sin sustituir cambios;
+recargar la versión actual es una acción explícita que descarta lo escrito.
+El movimiento intracelda mantiene respuesta, revisión y fecha públicas.
+
+POST `/api/cases/{id}/close` recibe ambas revisiones tras confirmación explícita.
+En una transacción comprueba autoría y versiones, cambia estado a `closed`, fija
+`closed_at` en servidor y aumenta solo la revisión y fecha públicas. El reintento
+autorizado de un caso ya cerrado conserva fecha y revisiones, incluso con las
+versiones originales. Se puede corregir un cerrado sin reabrirlo. Ficha e imagen
+visibles se conservan; la consulta activa compartida lo excluye. No hay reapertura.
+No se añaden migraciones: las restricciones publicadas ya cubren estado/fecha.
+
+Las mutaciones mantienen JSON de 24 KiB, origen canónico y presupuesto existente
+de publicación por cuenta; la lectura privada comparte el de previsualización.
+Las respuestas privadas son `no-store` y `Vary: Cookie`. Guardado y cierre solo
+se confirman tras resolver la transacción; un error SQL devuelve fallo genérico.
+Este incremento no incorpora avistamientos, sugerencias, mensajes ni moderación.

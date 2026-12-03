@@ -12,7 +12,9 @@ ubicaciones públicas aproximadas, manteniendo la posición precisa en privado.
 - Cuotas de publicación, previsualización y consulta.
 
 No incluye avistamientos, mensajes ni sugerencias automáticas.
-La edición y el cierre todavía no tienen interfaz pública.
+El autor puede editar especie, descripción, momento y ubicación de sus casos,
+y cerrarlos con confirmación desde la ficha. La fotografía actual se conserva.
+Un caso cerrado visible mantiene su ficha y fotografía, y sale de las búsquedas activas.
 
 El hallazgo informa de un animal encontrado o recogido cuyo responsable se desconoce;
 si solo se ha visto, corresponde a un avistamiento. Publicación de hallazgos en
@@ -142,6 +144,7 @@ npm run test:auth-signout
 npm run test:auth
 npm run test:notices:unit
 npm run test:notices
+npm run test:cases
 npm run test:maps
 npm run test:quotas:unit
 npm run test:quotas

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { OwnCaseControls } from '../../own-case-controls';
 import { publicPhoto } from '../../../server/photos/files.ts';
 import { LossPhoto } from '../../loss-photo';
 import { notFound } from 'next/navigation';
@@ -18,6 +19,7 @@ export default async function LossDetail({params}:{params:Promise<{id:string}>})
     {photo&&<LossPhoto id={id} width={photo.width} height={photo.height} species={notice.species}/>}
     {photoFailed&&<p role="status">No se pudo cargar la fotografía. Vuelve a consultar la ficha en unos instantes.</p>}
     <p className="detail-description">{notice.description}</p><dl className="notice-facts"><dt>Momento {notice.case_kind==='finding'?'del hallazgo':'de la pérdida'}</dt><dd>{eventLabel(notice.event_source)}</dd><dt>Publicado por</dt><dd>{notice.author_alias}</dd><dt>Fecha de publicación</dt><dd><time dateTime={notice.published_at}>{new Intl.DateTimeFormat('es-ES',{dateStyle:'long',timeStyle:'short',timeZone:'Europe/Madrid'}).format(new Date(notice.published_at))} · Europe/Madrid</time></dd></dl>
+    <OwnCaseControls id={id}/>
     <h2>Zona aproximada</h2><p>Esta zona de 500 × 500 m protege la ubicación precisa. El punto del mapa indica su centro, no el lugar exacto {notice.case_kind==='finding'?'del hallazgo':'de la pérdida'}.</p><MapView zones={[notice]}/>
   </main>;
 }

@@ -34,6 +34,15 @@ const modes = {
     "persist": true,
     "inContainer": false
   },
+  "--cases": {
+    "label": "edicion y cierre",
+    "prefix": "rastro-ras004-test-",
+    "compose": "compose.ras004-test.yaml",
+    "test": "tests/cases.integration.test.ts",
+    "app": true,
+    "persist": true,
+    "inContainer": false
+  },
   "--maps": {
     "label": "mapas",
     "prefix": "rastro-ras004-test-",

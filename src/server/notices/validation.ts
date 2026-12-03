@@ -32,6 +32,12 @@ export function parseCase(value:unknown):CaseInput {
   const {kind,...fields}=value;
   return {...parseLoss(fields),kind:kind as CaseInput['kind']};
 }
+export function parseRevisions(value:unknown) {
+  if (!isRecord(value) || Object.keys(value).sort().join(',')!=='privateRevision,publicRevision' ||
+    !Number.isSafeInteger(value.publicRevision) || Number(value.publicRevision)<1 || !Number.isSafeInteger(value.privateRevision) || Number(value.privateRevision)<1)
+    throw new NoticeValidationError({form:'Falta una revisión válida. Vuelve a abrir el aviso.'});
+  return {publicRevision:Number(value.publicRevision),privateRevision:Number(value.privateRevision)};
+}
 export function parseQuery(url:URL) {
   if ([...url.searchParams.keys()].some(key=>!['page','longitude','latitude','radius'].includes(key))) throw new NoticeValidationError({form:'Filtro no admitido.'});
   const page=Number(url.searchParams.get('page') ?? '1');

@@ -108,3 +108,23 @@ hallazgos. El navegador verifica redirección a ficha de ambos tipos y hallazgo 
 foto, errores, selección/retirada de imagen, consulta visitante, leyenda del mapa
 y ausencia de desbordamiento en móvil/escritorio. Las capturas son sintéticas y
 la cartografía no se configura en ese recorrido; no acreditan MapTiler real.
+
+
+## Edición y cierre de casos propios
+
+`npm run test:cases` utiliza el ejecutor común con proyecto/puertos/volúmenes
+aleatorios y sesiones sintéticas, sin tocar datos habituales. Comprueba pérdidas
+y hallazgos mediante HTTP: campos editables y validación, origen, ausencia de
+sesión, otra cuenta y administración sin acceso por rol, revisiones desactualizadas,
+dos ediciones simultáneas (200/409), movimiento intracelda con respuestas públicas
+idénticas, cambio de zona pública y conservación de publicación y fotografía.
+Comprueba cierre transaccional, incremento público, fecha, repetición idempotente,
+exclusión de búsqueda activa y ficha/imagen visible conservadas. Un fallo SQL
+revierte edición/cierre; corregir un cerrado oculto no lo reabre ni lo restablece.
+La recreación compara todas las tablas del dominio y las referencias de imágenes.
+
+Chromium recorre edición, error de validación, conflicto sin perder campos,
+recarga explícita, guardado con teclado, cancelación y confirmación de cierre
+a 1280 × 720 y 360 × 800. Capturas locales en `test-results/ras005`, ignoradas.
+No completa OAuth, MapTiler real ni el estudio de usabilidad RNF06. La validación
+manual conjunta del incremento anterior queda a cargo de Roger.
