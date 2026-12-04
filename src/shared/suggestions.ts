@@ -1,7 +1,11 @@
 import type { CaseKind,NoticeKind } from './cases.ts';
 import type { EventInput } from '../server/model/time.ts';
 export type SuggestionContext={id:string;kind:CaseKind;species:string;state:'active'|'closed';visible:boolean};
+export type SuggestionEvaluation={rulesVersion:number;lossRevision:number;candidateRevision:number};
+export type RatingValue='relevant'|'dismissed';
+export type OwnRating={value:RatingValue;status:'current'|'previous'|'antecedent'};
 export type SuggestionItem={id:string;status:'current'|'invalid'|'unavailable'|'changed';messages:string[];
+  evaluation?:SuggestionEvaluation;rating?:OwnRating;
   distanceMetres?:number;related?:{id:string;kind:NoticeKind;species:string;description:string;event:EventInput;
     state:'active'|'closed'|null;photo:{width:number;height:number}|null}};
 export type SuggestionDetail={case:SuggestionContext;suggestion:SuggestionItem};

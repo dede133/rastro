@@ -1,10 +1,11 @@
 import 'server-only';
-import type { Pool } from 'pg';
+import type { Pool,PoolClient } from 'pg';
 import { AccessError } from '../auth/access.ts';
 import { CaseAccessError } from './cases.ts';
 import type { SuggestionContext,SuggestionItem,NotificationItem } from '../../shared/suggestions.ts';
 
 type Row={id:string;available:boolean;current:boolean;aligned:boolean;reasons:Record<string,boolean>;
+  evaluation:SuggestionItem['evaluation'];rating:SuggestionItem['rating']|null;
   distanceMetres:number|null;related:SuggestionItem['related']|null;case:SuggestionContext};
 // Los aliases son propios, nunca entrada del cliente. La proyección y todas las
 // comprobaciones comparten una sentencia/instantánea, sin bloquear escrituras.
@@ -12,7 +13,8 @@ const joins=`JOIN notice l ON l.id=s.loss_id JOIN animal_case lc ON lc.notice_id
   JOIN notice c ON c.id=s.candidate_id LEFT JOIN animal_case cc ON cc.notice_id=c.id
   JOIN notice other ON other.id=CASE WHEN o.id=l.id THEN c.id ELSE l.id END
   LEFT JOIN animal_case other_case ON other_case.notice_id=other.id
-  LEFT JOIN notice_photo photo ON photo.notice_id=other.id`;
+  LEFT JOIN notice_photo photo ON photo.notice_id=other.id
+  LEFT JOIN suggestion_rating rating ON rating.suggestion_id=s.id AND rating.case_id=o.id AND rating.author_id=$1`;
 const permission=`(o.id=l.id OR (o.id=c.id AND cc.kind='finding'))
   AND (cc.kind='finding' OR c.kind='sighting')
   AND EXISTS (SELECT 1 FROM suggestion_notification recipient WHERE recipient.suggestion_id=s.id AND recipient.recipient_id=$1)`;
@@ -22,6 +24,11 @@ const current=`(s.valid AND ${available} AND ${aligned} AND lc.state='active' AN
 const context=`jsonb_build_object('id',o.id,'kind',oc.kind,'species',o.species,'state',oc.state,'visible',o.visibility='visible')`;
 const projection=`jsonb_build_object('id',s.id,'available',${available},'current',${current},'aligned',${aligned},
   'case',${context},
+  'evaluation',CASE WHEN ${current} THEN jsonb_build_object('rulesVersion',s.rules_version,'lossRevision',s.loss_revision,'candidateRevision',s.candidate_revision) END,
+  'rating',CASE WHEN ${available} AND rating.suggestion_id IS NOT NULL THEN jsonb_build_object('value',rating.value,'status',
+    CASE WHEN NOT ${current} THEN 'antecedent'
+      WHEN (rating.rules_version,rating.loss_revision,rating.candidate_revision)=(s.rules_version,s.loss_revision,s.candidate_revision) THEN 'current'
+      ELSE 'previous' END) END,
   'reasons',CASE WHEN ${available} AND ${aligned} THEN s.reasons ELSE '{}'::jsonb END,
   'distanceMetres',CASE WHEN ${available} AND ${aligned} THEN s.distance_metres END,
   'related',CASE WHEN ${available} THEN jsonb_build_object('id',other.id,'kind',COALESCE(other_case.kind,'sighting'),
@@ -44,11 +51,11 @@ function item(row:Row):SuggestionItem{
     if(r.lossTimeApproximate||r.candidateTimeApproximate)messages.push('Uno o ambos momentos son aproximados; revisa la amplitud del intervalo.');
     if(!row.current&&!r.lossClosed&&!r.candidateClosed&&!r.outsideRadius&&!r.speciesMismatch&&!r.candidateBeforeLoss)messages.push('La relación ya no cumple las condiciones de vigencia.');
   }
-  return {id:row.id,status,messages,...(row.distanceMetres===null?{}:{distanceMetres:row.distanceMetres}),...(row.related?{related:row.related}:{})};
+  return {id:row.id,status,messages,...(row.current&&row.evaluation?{evaluation:row.evaluation}:{}),...(row.rating?{rating:row.rating}:{}),...(row.distanceMetres===null?{}:{distanceMetres:row.distanceMetres}),...(row.related?{related:row.related}:{})};
 }
 function active<T>(rows:T[]):T{if(!rows.length)throw new AccessError(403);return rows[0];}
 
-export function suggestionReadStore(pool:Pool){
+export function suggestionReadStore(pool:Pool|PoolClient){
   async function suggestions(actor:string,caseId:string,view:'current'|'history',page:number,suggestionId?:string){
     const result=await pool.query<{case:SuggestionContext|null;items:Row[]}>(`WITH own AS (
       SELECT n.* FROM notice n JOIN animal_case ac ON ac.notice_id=n.id WHERE n.id=$2 AND n.author_id=$1

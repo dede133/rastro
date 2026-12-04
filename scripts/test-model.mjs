@@ -7,6 +7,7 @@ import { waitForSql } from './lib/sql-readiness.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const modes = {
+  "--suggestion-ratings": {label:"valoraciones privadas RAS-007",prefix:"rastro-ras004-test-",compose:"compose.notices-test.yaml",test:"tests/suggestion-ratings.integration.test.ts",app:true,persist:true,inContainer:false},
   "--suggestion-reads": {label:"consulta privada RAS-007",prefix:"rastro-ras004-test-",compose:"compose.notices-test.yaml",test:"tests/suggestion-reads.integration.test.ts",app:true,persist:false,inContainer:false},
   "--suggestions": {
     "label": "motor transaccional RAS-007",

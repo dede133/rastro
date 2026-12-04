@@ -98,3 +98,4 @@ input[type="file"] { width: 100%; min-width: 0; }
 .suggestion-relation .loss-photo { max-height: 280px; }
 .actions button[aria-pressed="false"] { background: transparent; color: #234734; }
 .pagination { align-items: center; font-variant-numeric: tabular-nums; }
+.own-rating { border-top: 1px solid #c2cec7; margin-top: 2rem; padding-top: 1.5rem; }

@@ -4,7 +4,8 @@ import type { RastroAuth } from '../auth/auth.ts';
 import { authAccess,AccessError } from '../auth/access.ts';
 import { suggestionReadStore } from '../model/suggestion-reads.ts';
 import { CaseAccessError } from '../model/cases.ts';
-import { noticeFailure } from './http.ts';
+import { noticeFailure,readNoticeJson } from './http.ts';
+import { suggestionRatingStore,parseRating,RatingConflictError } from '../model/suggestion-ratings.ts';
 import { noticeLimits } from './limits.ts';
 import { isNoticeId,NoticeValidationError } from './validation.ts';
 
@@ -33,5 +34,23 @@ export function suggestionHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=
       return noticeFailure(error);
     }
   }
-  return {read};
+  async function rate(request:Request,caseId:string,id:string){
+    try{
+      if(request.headers.get('origin')!=='http://localhost:3000')return Response.json({error:'Esta solicitud no procede del origen permitido.'},{status:403,headers:{'Cache-Control':'no-store','Vary':'Cookie'}});
+      const session=await authAccess(pool,typeof auth==='function'?auth():auth).resolve(request.headers);
+      if(session.state!=='active')throw new AccessError(session.state==='anonymous'?401:403);
+      limit('publish',session.account.id);
+      if(!isNoticeId(caseId)||!isNoticeId(id))throw new CaseAccessError();
+      if(new URL(request.url).search)throw new NoticeValidationError({form:'Parámetros de consulta no válidos.'});
+      const input=parseRating(await readNoticeJson(request));
+      const result=await suggestionRatingStore(pool).save(session.account.id,caseId,id,input,request.signal);
+      const headers=new Headers({'Cache-Control':'no-store','Vary':'Cookie'});
+      for(const cookie of session.headers.getSetCookie())headers.append('set-cookie',cookie);
+      return Response.json(result,{headers});
+    }catch(error){
+      if(error instanceof RatingConflictError)return Response.json({error:'La sugerencia ha cambiado o ya no está vigente. Consulta la información actual antes de volver a valorar.'},{status:409,headers:{'Cache-Control':'no-store','Vary':'Cookie'}});
+      return noticeFailure(error);
+    }
+  }
+  return {read,rate};
 }

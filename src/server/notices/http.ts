@@ -26,7 +26,7 @@ export function noticeFailure(error:unknown) {
   if (error instanceof LimitError) {responseHeaders.set('Retry-After',String(error.retryAfter));return Response.json({error:error.message},{status:429,headers:responseHeaders});}
   return Response.json({error:'No se pudo completar la solicitud. Vuelve a intentarlo.'},{status:503,headers:responseHeaders});
 }
-async function json(request:Request) {
+export async function readNoticeJson(request:Request) {
   if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json') throw new NoticeValidationError({form:'Envía los datos del formulario en formato JSON.'});
   const reader=request.body?.getReader();
   if (!reader) throw new NoticeValidationError({form:'Faltan los datos del formulario.'});
@@ -37,6 +37,7 @@ async function json(request:Request) {
     try {return JSON.parse(new TextDecoder().decode(bytes)) as unknown;} catch {throw new NoticeValidationError({form:'No se han podido leer los datos del formulario.'});}
   } finally {reader.releaseLock();}
 }
+const json=readNoticeJson;
 export function noticeHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=noticeLimits(),scope:'losses'|'cases'|'sightings'='losses') {
   const onlyKind=scope==='losses'?'loss':undefined;
   const store=caseStore(pool,onlyKind,scope==='sightings'?'sighting':'case');

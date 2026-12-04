@@ -9,6 +9,7 @@
   },
   "packageManager": "npm@11.20.0",
   "scripts": {
+    "test:suggestions:ratings": "node scripts/test-model.mjs --suggestion-ratings",
     "test:suggestions:reads": "node scripts/test-model.mjs --suggestion-reads",
     "test:suggestions": "node scripts/test-model.mjs --suggestions",
     "dev": "node scripts/server.mjs --dev --port 3000",
