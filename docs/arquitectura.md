@@ -108,9 +108,12 @@ no es un plazo total de recepción y SQL ni una garantía de tiempo real bajo sa
 La señal de la solicitud se comprueba también si ya llega abortada. Durante
 recepción se cancela el reader; durante tratamiento se termina al hijo y se espera
 close antes de liberar la reserva. Se eliminan listeners y temporizador en todas
-las salidas. Tras tratar la foto se comprueba otra vez la señal antes de iniciar
-el guardado. Una vez iniciada esa fase no se interrumpe por esta señal la
-confirmación SQL ni se sustituye su resultado por un error de cancelación.
+las salidas. La señal se propaga al almacenamiento: se comprueba tras esperar
+conexión/bloqueo y escritura/sync/cierre de la copia, y dentro de la transacción
+tras las lecturas/bloqueos, antes de la primera escritura de datos. Esto cubre
+también conservar/retirar. Se esperan las operaciones pendientes y su limpieza;
+desde la primera escritura no se interrumpe por esta señal la confirmación SQL
+ni se sustituye su resultado por un error de cancelación.
 Con la entrada HTTP de Node, Next vincula esa señal al cierre prematuro de la
 respuesta: la desconexión TCP durante tratamiento activa la misma cancelación.
 La terminación normal de la respuesta no se interpreta como desconexión.
@@ -186,14 +189,36 @@ muestran tras comprobar sesión y autoría; los permisos se vuelven a comprobar 
 cada operación del servidor. Administración no tiene excepción por rol.
 
 PATCH `/api/cases/{id}` reutiliza validación y sustitución del modelo con
-`{input,revisions}`; no acepta autor, tipo, estado, visibilidad ni fotografía.
-Mantiene publicación, visibilidad administrativa y foto. El formulario compartido
+`{input,revisions,photoAction?}`; no acepta autor, tipo, estado ni visibilidad.
+`photoAction` omitida o `keep` conserva la referencia sin regenerar la imagen;
+`remove` la retira y `replace` requiere multipart con `payload` y un archivo `photo`.
+Se reutilizan recepción/validación del FormData real, reserva, procesamiento y
+cuota de publicación existentes. Archivo y acción contradictorios se rechazan.
+Mantiene publicación y visibilidad administrativa. El formulario compartido
 precarga la incertidumbre temporal original y conserva los campos ante errores.
 Si el momento no se toca, reenvía su entrada original para evitar que la
 normalización visual de `datetime-local` produzca una actualización pública.
 Una revisión pública o privada desactualizada da 409 sin sustituir cambios;
 recargar la versión actual es una acción explícita que descarta lo escrito.
 El movimiento intracelda mantiene respuesta, revisión y fecha públicas.
+
+La fotografía y los campos se modifican bajo el mismo bloqueo/transacción,
+tras comprobar cuenta activa, autoría y ambas revisiones. Un cambio de foto
+incrementa revisión/fecha pública una sola vez junto con otros cambios públicos;
+la revisión privada solo cambia por posición precisa. La nueva copia usa el mismo
+bloqueo asesor compartido y la misma barrera de referencias ante rollback/COMMIT
+incierto que la publicación. Nunca se borra la copia anterior en este recorrido:
+queda sujeta a la limpieza existente de archivos sin referencia de más de 24 h.
+Solo se limpia inmediatamente una copia nueva propia cuya ausencia de referencia
+se haya confirmado. Sin cambios de esquema ni migraciones.
+
+La lectura privada añade dimensiones o `photo: null`, sin claves. La variante
+autenticada `own?view=photo` sirve la copia tratada únicamente al autor activo,
+incluido un aviso oculto, con `no-store`/`Vary: Cookie` y soporte HEAD. La ruta
+pública de imágenes conserva su contrato y comprueba visibilidad en GET y HEAD.
+El editor muestra copia actual y previsualización local, conserva por defecto y
+permite cancelar selección/retirada antes de guardar. Errores y conflictos
+conservan el archivo seleccionado, el texto y los demás campos.
 
 POST `/api/cases/{id}/close` recibe ambas revisiones tras confirmación explícita.
 En una transacción comprueba autoría y versiones, cambia estado a `closed`, fija
@@ -260,7 +285,8 @@ El guardado bloquea el aviso y comprueba ambas revisiones antes de modificarlo.
 Conflicto devuelve 409; un fallo revierte también la posición. Se conserva la
 entrada temporal original si no se edita. Movimiento intracelda conserva todos
 los campos/revisión/fecha públicos. Se preservan publicación, autoría, visibilidad,
-foto y vínculo. No se consulta ni escribe el caso vinculado para editar: su cierre
+vínculo y foto salvo corrección explícita de esta. No se consulta ni escribe el
+caso vinculado para editar: su cierre
 u ocultación no impide corregir el avistamiento y no cambia su relación almacenada.
 La proyección pública sigue omitiendo enlaces a casos ocultos. No hay cierre ni
 reapertura de avistamientos. No se requieren cambios de esquema ni migraciones.

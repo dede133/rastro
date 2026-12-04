@@ -39,7 +39,8 @@
     "test:photos:unit": "node --conditions=react-server --test tests/photos.unit.test.ts",
     "test:photos": "node scripts/test-model.mjs --photos",
     "test:photos:browser": "node scripts/test-model.mjs --photos-browser",
-    "test:photos:http": "node scripts/test-model.mjs --photos-http"
+    "test:photos:http": "node scripts/test-model.mjs --photos-http",
+    "test:photos:edit": "node scripts/test-model.mjs --photo-edit"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "1.7.27",

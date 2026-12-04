@@ -185,3 +185,17 @@ se resuelve después de la nueva ignorando la cancelación para comprobar la sec
 La copia usa Clipboard simulado para confirmar URL sin query/hash, denegación y
 API ausente con alternativa manual; no modifica el portapapeles del usuario.
 Las capturas y sesiones son sintéticas y no acreditan aceptación humana ni RNF06/07.
+
+## CU04: fotografía en edición propia
+
+`npm run test:photos:edit` verifica añadir, conservar, sustituir y retirar en
+pérdida/hallazgo/avistamiento; autoría y cuenta activa, contenido inválido y
+multipart contradictorio, revisiones pública/privada, concurrencia, rollback y
+COMMIT incierto, cancelación del hijo, cuota compartida y exclusión con limpieza.
+Comprueba estado, publicación, vínculos y referencias/archivos, también con casos
+cerrados/ocultos y GET/HEAD públicos/privados. Reutiliza el procesamiento existente.
+Las suites de casos y edición de avistamientos incluyen el recorrido real de
+fotografías en móvil/escritorio, selección cancelable y conservada ante errores y
+conflictos. Cada ejecutor usa un proyecto aislado y limpia solo recursos propios
+tras comprobar identidad. No modifica publicaciones habituales ni acredita
+aceptación manual, OAuth/MapTiler reales o los criterios completos de RF04/RF07.

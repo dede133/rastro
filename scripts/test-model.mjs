@@ -106,6 +106,15 @@ const modes = {
     "persist": false,
     "inContainer": true
   },
+  "--photo-edit": {
+    "label": "CU04 fotografia en edicion",
+    "prefix": "rastro-ras004-test-",
+    "compose": "compose.notices-test.yaml",
+    "test": "tests/photo-edit.integration.test.ts",
+    "app": true,
+    "persist": false,
+    "inContainer": true
+  },
   "--quotas": {
     "label": "cuotas",
     "prefix": "rastro-ras004-test-",

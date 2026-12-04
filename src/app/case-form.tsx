@@ -6,6 +6,7 @@ import type { CaseErrors,NoticeKind,Position,PublicZone } from '../shared/cases.
 import type { OwnNotice } from '../shared/own-case.ts';
 import Link from 'next/link';
 import { MapView } from './map-view';
+import { LossPhoto } from './loss-photo';
 
 export function CaseForm({caseKind,initial,linkedCase}:{caseKind:NoticeKind;initial?:OwnNotice;linkedCase?:{id:string;label:string}}) {
   const source=initial?.event,editing=!!initial;
@@ -16,7 +17,9 @@ export function CaseForm({caseKind,initial,linkedCase}:{caseKind:NoticeKind;init
   const [zone,setZone]=useState<PublicZone|null>(null),[previewError,setPreviewError]=useState('');
   const [busy,setBusy]=useState(false),[errors,setErrors]=useState<CaseErrors>({});
   const [photo,setPhoto]=useState<File|null>(null),[photoPreview,setPhotoPreview]=useState(''),[photoClientError,setPhotoClientError]=useState('');
+  const [photoAction,setPhotoAction]=useState<'keep'|'replace'|'remove'>('keep');
   const photoInput=useRef<HTMLInputElement>(null);
+  function cancelPhoto(){selectPhoto(null);setPhotoAction('keep');if(photoInput.current)photoInput.current.value='';}
   useEffect(()=>()=>{if(photoPreview)URL.revokeObjectURL(photoPreview);},[photoPreview]);
   function selectPhoto(file:File|null){setPhoto(file);setPhotoPreview(file?URL.createObjectURL(file):'');setPhotoClientError(file&&(file.size>10_000_000||file.size===0)?'La fotografía debe ocupar entre 1 y 10.000.000 bytes.':file&&file.type!==''&&file.type!=='application/octet-stream'&&!['image/jpeg','image/png','image/webp'].includes(file.type)?'Selecciona una fotografía JPEG, PNG o WebP estática.':'');setErrors(previous=>{const updated={...previous};delete updated.photo;return updated;});}
   const errorSummary=useRef<HTMLDivElement>(null),operation=useRef(false),eventEdited=useRef(false);
@@ -48,7 +51,7 @@ export function CaseForm({caseKind,initial,linkedCase}:{caseKind:NoticeKind;init
     try {
       const input={species:text('species'),description:text('description'),event:initial&&!eventEdited.current?initial.event:event,
         position:{longitude:longitude.trim()?Number(longitude):null,latitude:latitude.trim()?Number(latitude):null}};
-      const payload=JSON.stringify(initial?{input,revisions:initial.revisions}:{...input,kind:caseKind,...(destination?{caseId:destination.id}:{})});
+      const payload=JSON.stringify(initial?{input,revisions:initial.revisions,photoAction}:{...input,kind:caseKind,...(destination?{caseId:destination.id}:{})});
       let submission:FormData|undefined;
       if(photo){submission=new FormData();submission.set('payload',payload);submission.set('photo',photo);}
       const response=await fetch(initial?(sighting?'/api/sightings/':'/api/cases/')+initial.id:sighting?'/api/sightings':'/api/cases',{method:initial?'PATCH':'POST',...(submission?{body:submission}:{headers:{'Content-Type':'application/json'},body:payload})});
@@ -73,16 +76,25 @@ export function CaseForm({caseKind,initial,linkedCase}:{caseKind:NoticeKind;init
       <label htmlFor="species">Especie</label><input id="species" name="species" defaultValue={initial?.species} maxLength={80} list="species-options" aria-invalid={!!errors.species} aria-describedby="species-help species-error" /><datalist id="species-options"><option value="Perro"/><option value="Gato"/><option value="Desconocida"/></datalist><p id="species-help" className="hint">Escribe la especie; si no la sabes, indica «Desconocida».</p>{errors.species&&<p id="species-error" className="field-error">{errors.species}</p>}
       <label htmlFor="description">Descripción</label><textarea id="description" name="description" defaultValue={initial?.description} rows={5} maxLength={4000} aria-invalid={!!errors.description} aria-describedby="description-help description-error"/><p id="description-help" className="hint">Explica sus rasgos y las circunstancias {sighting?'del avistamiento':finding?'del hallazgo':'de la pérdida'}. Este texto será público; evita incluir teléfonos, correos y direcciones precisas.</p>{errors.description&&<p id="description-error" className="field-error">{errors.description}</p>}
     </fieldset>
-    {editing?<p className="hint">{sighting?'La fotografía y el vínculo actuales se conservan. Este formulario no permite cambiarlos.':'La fotografía actual se conserva. Este formulario no permite sustituirla ni retirarla.'}</p>:<fieldset disabled={busy} className="form-fields"><legend>Fotografía (opcional)</legend>
-      <label htmlFor="photo">Fotografía del animal</label><input ref={photoInput} id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" onChange={event=>selectPhoto(event.currentTarget.files?.[0]??null)} aria-invalid={!!(errors.photo||photoClientError)} aria-describedby="photo-help photo-error"/>
+    <fieldset disabled={busy} className="form-fields"><legend>Fotografía (opcional)</legend>
+      {editing&&<>
+        {initial.photo?<div className="photo-preview"><p>Fotografía actual tratada</p><LossPhoto id={initial.id} width={initial.photo.width} height={initial.photo.height} species={initial.species} src={(sighting?'/api/sightings/':'/api/cases/')+initial.id+'/own?view=photo'}/></div>:<p>Este aviso no tiene fotografía.</p>}
+        <p role="status">{photoAction==='keep'?(initial.photo?'Se conservará la fotografía actual.':'El aviso seguirá sin fotografía.'):photoAction==='remove'?'Se retirará la fotografía al guardar.':'Se guardará la nueva fotografía.'} Nada cambia hasta pulsar «Guardar cambios».</p>
+        <div className="photo-actions">
+          {initial.photo&&photoAction!=='remove'&&<button type="button" className="secondary" onClick={()=>{selectPhoto(null);setPhotoAction('remove');if(photoInput.current)photoInput.current.value='';}}>Retirar fotografía actual</button>}
+          {photoAction!=='keep'&&<button type="button" className="secondary" onClick={cancelPhoto}>Cancelar cambio de fotografía</button>}
+        </div>
+        {sighting&&<p className="hint">El vínculo actual del avistamiento se conserva.</p>}
+      </>}
+      <label htmlFor="photo">Fotografía del animal</label><input ref={photoInput} id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" onChange={event=>{const file=event.currentTarget.files?.[0];if(file){selectPhoto(file);setPhotoAction('replace');}}} aria-invalid={!!(errors.photo||photoClientError)} aria-describedby="photo-help photo-error"/>
       <p id="photo-help" className="hint">Una imagen JPEG, PNG o WebP estática de hasta 10.000.000 bytes y 50.000.000 píxeles. Será pública: evita personas, contactos y direcciones visibles. Se retirarán sus metadatos, incluida la ubicación GPS.</p>
       {photoPreview&&<div className="photo-preview">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={photoPreview} alt="Vista previa de la fotografía seleccionada" onError={()=>setPhotoClientError('No se pudo previsualizar la fotografía. Puedes cambiarla o retirarla.')}/>
-        <div className="photo-actions"><button type="button" onClick={()=>photoInput.current?.click()}>Cambiar fotografía</button><button type="button" onClick={()=>{selectPhoto(null);if(photoInput.current)photoInput.current.value='';}}>Retirar fotografía</button></div>
+        <div className="photo-actions"><button type="button" onClick={()=>photoInput.current?.click()}>Cambiar fotografía</button><button type="button" onClick={cancelPhoto}>{editing?'Cancelar selección':'Retirar fotografía'}</button></div>
       </div>}
       {(errors.photo||photoClientError)&&<p id="photo-error" className="field-error">{errors.photo||photoClientError}</p>}
-    </fieldset>}
+    </fieldset>
     <fieldset disabled={busy} className="form-fields"><legend>{sighting?'Cuándo lo viste':finding?'Cuándo lo encontraste':'Cuándo se perdió'}</legend>
       <label htmlFor="event">Precisión del momento</label><select id="event" value={kind} onChange={event=>{eventEdited.current=true;setKind(event.target.value as EventInput['kind']);}} aria-invalid={!!errors.event} aria-describedby="event-help event-error"><option value="unknown">No conozco el momento</option><option value="exact">Momento exacto</option><option value="approximate">Momento aproximado</option></select>
       <label>Zona horaria<input name="zone" defaultValue={source?.zone??"Europe/Madrid"} aria-describedby="event-help"/></label>

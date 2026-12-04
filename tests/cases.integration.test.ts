@@ -1,3 +1,4 @@
+import { exercisePhotoEditor } from './helpers/edit-photo.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir } from 'node:fs/promises';
@@ -96,7 +97,7 @@ test('RAS-005: edición/cierre HTTP, privacidad, concurrencia y navegador aislad
     });
     await t.test('móvil/escritorio: formulario compartido, errores, conflicto y confirmación de cierre',async()=>{
       const browser=await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-      const evidence=path.resolve('test-results/ras005');await mkdir(evidence,{recursive:true});
+      const evidence=path.resolve('test-results/cu04-cases');await mkdir(evidence,{recursive:true});
       try{for(const [device,kind] of [['desktop','loss'],['mobile','finding']] as const){
         const id=await store.create(owner.account.id,{...draft,kind,event:{kind:'exact',at:{local:'2026-11-20T12:15:00.000'},zone:'Europe/Madrid'}});
         const browserBase=base.replace('127.0.0.1','localhost');
@@ -106,15 +107,18 @@ test('RAS-005: edición/cierre HTTP, privacidad, concurrencia y navegador aislad
           await context.route('**/api/**',async route=>{if(['POST','PATCH'].includes(route.request().method())){const response=await route.fetch({headers:{...route.request().headers(),origin:'http://localhost:3000'}});return route.fulfill({response});}return route.continue();});
           const page=await context.newPage(),errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
           await page.goto(browserBase+'/avisos/'+id);await page.getByRole('link',{name:'Editar caso',exact:true}).click();
-          await page.getByLabel('Especie',{exact:true}).waitFor();assert.equal(await page.getByLabel('Especie',{exact:true}).inputValue(),'Perro');assert.equal(await page.getByLabel('Fecha y hora',{exact:true}).inputValue(),'2026-11-20T12:15');assert.equal(await page.getByLabel('Latitud',{exact:true}).inputValue(),String(draft.position.latitude));assert.equal(await page.locator('input[type=file]').count(),0);
+          await page.getByLabel('Especie',{exact:true}).waitFor();assert.equal(await page.getByLabel('Especie',{exact:true}).inputValue(),'Perro');assert.equal(await page.getByLabel('Fecha y hora',{exact:true}).inputValue(),'2026-11-20T12:15');assert.equal(await page.getByLabel('Latitud',{exact:true}).inputValue(),String(draft.position.latitude));assert.equal(await page.locator('input[type=file]').count(),1);
+          const png=await sharp({create:{width:80,height:40,channels:3,background:'#315d47'}}).png().toBuffer();
+          await exercisePhotoEditor(page,png,async()=>(await pool.query('SELECT storage_key FROM notice_photo WHERE notice_id=$1',[id])).rows[0]?.storage_key??null);
           const publicBeforeMove=await (await request('/api/cases/'+id)).json();
           await page.getByLabel('Latitud',{exact:true}).fill('41.380022345');await page.getByRole('button',{name:'Guardar cambios',exact:true}).click();await page.waitForURL(browserBase+'/avisos/'+id);
           assert.deepEqual(await (await request('/api/cases/'+id)).json(),publicBeforeMove,'Solo mover dentro de celda conserva también la entrada temporal original que el navegador normaliza.');
           await page.getByRole('link',{name:'Editar caso',exact:true}).click();await page.getByLabel('Especie',{exact:true}).waitFor();
-          await page.getByLabel('Especie',{exact:true}).fill('');await page.getByRole('button',{name:'Guardar cambios',exact:true}).click();await page.getByRole('heading',{name:'No se han guardado los cambios'}).waitFor();assert.equal(await page.getByLabel('Descripción',{exact:true}).inputValue(),draft.description);
+          await page.locator('input[type=file]').setInputFiles({name:'pending.png',mimeType:'image/png',buffer:png});await page.getByLabel('Especie',{exact:true}).fill('');await page.getByRole('button',{name:'Guardar cambios',exact:true}).click();await page.getByRole('heading',{name:'No se han guardado los cambios'}).waitFor();assert.equal(await page.getByLabel('Descripción',{exact:true}).inputValue(),draft.description);
           await page.getByLabel('Especie',{exact:true}).fill('Gato');await page.getByLabel('Descripción',{exact:true}).fill('Texto conservado ante conflicto');
           const current=await own(id);await store.replace(owner.account.id,id,current.revisions,{...draft,event:current.event,description:'Edición desde otra pestaña'});
           await page.getByRole('button',{name:'Guardar cambios',exact:true}).click();await page.getByText('El aviso ha cambiado desde que lo abriste.',{exact:false}).waitFor();assert.equal(await page.getByLabel('Descripción',{exact:true}).inputValue(),'Texto conservado ante conflicto');
+          assert.equal(await page.locator('input[type=file]').evaluate((el:HTMLInputElement)=>el.files?.[0]?.name),'pending.png');
           await page.screenshot({path:path.join(evidence,device+'-conflict.png'),fullPage:true});
           await page.getByRole('link',{name:'Volver a cargar la versión actual',exact:false}).click();await page.getByLabel('Especie',{exact:true}).waitFor();assert.equal(await page.getByLabel('Descripción',{exact:true}).inputValue(),'Edición desde otra pestaña');
           await page.getByLabel('Descripción',{exact:true}).fill('Corrección confirmada '+device);await page.locator('.map-canvas[data-map-ready="true"]').waitFor();await page.getByText('La zona verde es la que se publicará.',{exact:false}).waitFor();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

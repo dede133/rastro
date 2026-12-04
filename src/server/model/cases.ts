@@ -7,6 +7,7 @@ import { accounts, cases, notices, privateLocations, photos, sightings } from '.
 import { normalizeEvent, type EventInput } from './time.ts';
 import { validateSearchFilters,type PublicSearchFilters } from './search.ts';
 import type { PublicCase, PublicZone, CaseKind } from '../../shared/cases.ts';
+import { assertPhotoActive } from '../photos/processor.ts';
 
 import type { Position } from '../../shared/cases.ts';
 export type { Position } from '../../shared/cases.ts';
@@ -15,6 +16,9 @@ export type CaseInput = LossInput & {kind:CaseKind};
 export type SightingInput = LossInput & {kind:'sighting';caseId?:string};
 export type NoticeInput = CaseInput|SightingInput;
 export type Revisions = { publicRevision: number; privateRevision: number };
+export type PhotoReference = {storageKey:string;width:number;height:number;byteSize:number};
+// undefined conserva; null retira; una referencia nueva sustituye o añade.
+export type PhotoChange = PhotoReference|null|undefined;
 
 export class CaseAccessError extends Error {}
 export class CaseConflictError extends Error {}
@@ -73,7 +77,8 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind, editableSub
     return { cellX: result.rows[0].cell[0], cellY: result.rows[0].cell[1] };
   }
   return {
-    async createSighting(actorId:string,input:SightingInput,photo?:{storageKey:string;width:number;height:number;byteSize:number}) {
+    async createSighting(actorId:string,input:SightingInput,photo?:PhotoReference,signal?:AbortSignal) {
+      assertPhotoActive(signal);
       const data=validate(input);
       if (input.kind!=='sighting' || onlyKind) throw new Error('Tipo de aviso inválido.');
       return db.transaction(async tx=>{
@@ -86,6 +91,7 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind, editableSub
           if(!destination || destination.visibility!=='visible' || !animalCase || animalCase.state!=='active')throw new SightingDestinationError();
         }
         const cell=await projected(tx,input.position),id=randomUUID();
+        assertPhotoActive(signal);
         await tx.insert(notices).values({id,authorId:actorId,kind:'sighting',...data,...cell});
         await tx.insert(sightings).values({noticeId:id,caseId:input.caseId??null});
         await tx.insert(privateLocations).values({noticeId:id,position:point(input.position)});
@@ -93,12 +99,14 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind, editableSub
         return id;
       });
     },
-    async create(actorId: string, input: CaseInput, photo?:{storageKey:string;width:number;height:number;byteSize:number}) {
+    async create(actorId: string, input: CaseInput, photo?:PhotoReference,signal?:AbortSignal) {
+      assertPhotoActive(signal);
       const data = validate(input);
       if (!['loss','finding'].includes(input.kind) || (onlyKind && input.kind!==onlyKind)) throw new Error('Tipo de caso inválido.');
       return db.transaction(async tx => {
         await active(tx, actorId);
         const cell = await projected(tx, input.position), id = randomUUID();
+        assertPhotoActive(signal);
         await tx.insert(notices).values({ id, authorId: actorId, ...data, ...cell });
         await tx.insert(cases).values({ noticeId: id, kind:input.kind });
         await tx.insert(privateLocations).values({ noticeId: id, position: point(input.position) });
@@ -106,8 +114,9 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind, editableSub
         return id; // La promesa de transacción resuelve después de COMMIT.
       });
     },
-    // Sustitución con autoría y revisiones; conserva estado, visibilidad y fotografía.
-    async replace(actorId: string, id: string, expected: Revisions, input: LossInput) {
+    // Campos y fotografía comparten autorización, bloqueo, revisiones y COMMIT.
+    async replace(actorId: string, id: string, expected: Revisions, input: LossInput, photo:PhotoChange=undefined,signal?:AbortSignal) {
+      assertPhotoActive(signal);
       const data = validate(input);
       return db.transaction(async tx => {
         await active(tx, actorId);
@@ -119,10 +128,19 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind, editableSub
           longitude: sql<number>`ST_X(${privateLocations.position})`, latitude: sql<number>`ST_Y(${privateLocations.position})`,
         }).from(privateLocations).where(eq(privateLocations.noticeId, id));
         if (before.publicRevision !== expected.publicRevision || location.revision !== expected.privateRevision) throw new CaseConflictError('Revisión desactualizada.');
+        const [previousPhoto]=photo===undefined?[]:await tx.select().from(photos).where(eq(photos.noticeId,id));
+        const photoChanged=photo===null?!!previousPhoto:photo!==undefined&&photo.storageKey!==previousPhoto?.storageKey;
         const cell = await projected(tx, input.position);
-        const publicChanged = before.species !== data.species || before.description !== data.description
+        const publicChanged = photoChanged || before.species !== data.species || before.description !== data.description
           || canonical(before.eventSource) !== canonical(data.eventSource) || before.cellX !== cell.cellX || before.cellY !== cell.cellY;
         const privateChanged = location.longitude !== input.position.longitude || location.latitude !== input.position.latitude;
+        // Última frontera tras conexión, bloqueos y lecturas. Desde la primera
+        // escritura se espera la transacción completa, incluso si se cancela.
+        assertPhotoActive(signal);
+        if(photoChanged){
+          await tx.delete(photos).where(eq(photos.noticeId,id));
+          if(photo)await tx.insert(photos).values({noticeId:id,...photo,format:'webp'});
+        }
         if (privateChanged) await tx.update(privateLocations).set({ position: point(input.position),
           privateRevision: location.revision + 1, privateUpdatedAt: sql`clock_timestamp()` }).where(eq(privateLocations.noticeId, id));
         if (publicChanged) await tx.update(notices).set({ ...data, ...cell,
@@ -139,7 +157,9 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind, editableSub
         const matchesSubtype=editableSubtype==='sighting'?notice?.kind==='sighting':!!animalCase&&(!onlyKind||animalCase.kind===onlyKind);
         if (!notice || notice.authorId!==actorId || !matchesSubtype) throw new CaseAccessError();
         const [location] = await tx.select({longitude:sql<number>`ST_X(${privateLocations.position})`,latitude:sql<number>`ST_Y(${privateLocations.position})`,privateRevision:privateLocations.privateRevision}).from(privateLocations).where(eq(privateLocations.noticeId,id));
+        const [photo]=await tx.select({width:photos.width,height:photos.height}).from(photos).where(eq(photos.noticeId,id));
         return {id,kind:animalCase?.kind??'sighting',...(animalCase?{state:animalCase.state}:{}),species:notice.species,description:notice.description,event:notice.eventSource,
+          photo:photo??null,
           position:{longitude:location.longitude,latitude:location.latitude},revisions:{publicRevision:notice.publicRevision,privateRevision:location.privateRevision}};
       });
     },

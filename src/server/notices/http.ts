@@ -9,7 +9,7 @@ import { noticeLimits,LimitError } from './limits.ts';
 
 import { withPhotoProcessing,PhotoError,assertPhotoActive } from '../photos/processor.ts';
 import { photoSubmission } from '../photos/upload.ts';
-import { publishPhoto } from '../photos/files.ts';
+import { publishPhoto,replacePhoto } from '../photos/files.ts';
 
 const headers=()=>new Headers({'Cache-Control':'no-store','Vary':'Cookie'});
 class NoticeOriginError extends Error {}
@@ -41,7 +41,7 @@ export function noticeHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=noti
   const onlyKind=scope==='losses'?'loss':undefined;
   const store=caseStore(pool,onlyKind,scope==='sightings'?'sighting':'case');
   const parse:(value:unknown)=>NoticeInput=scope==='losses'?(value:unknown)=>({...parseLoss(value),kind:'loss' as const}):scope==='sightings'?parseSighting:parseCase;
-  const create=(actor:string,input:NoticeInput)=>input.kind==='sighting'?store.createSighting(actor,input):store.create(actor,input);
+  const create=(actor:string,input:NoticeInput,signal?:AbortSignal)=>input.kind==='sighting'?store.createSighting(actor,input,undefined,signal):store.create(actor,input,undefined,signal);
   async function active(request:Request,responseHeaders:Headers,checkOrigin=true) {
     if(checkOrigin && request.headers.get('origin')!=='http://localhost:3000') throw new NoticeOriginError();
     const result=await authAccess(pool,typeof auth==='function'?auth():auth).resolve(request.headers);
@@ -56,6 +56,13 @@ export function noticeHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=noti
         limit('preview',account.id);
         if(!isNoticeId(id))throw new CaseAccessError();
         const own=await store.readOwn(account.id,id);
+        // Vista privada tratada para el autor, también cuando el aviso está oculto.
+        // La ruta pública de imágenes mantiene su comprobación de visibilidad.
+        if(new URL(request.url).searchParams.get('view')==='photo'){
+          const response=await photoResponse(pool,id,request.method==='HEAD',onlyKind,account.id);
+          for(const cookie of responseHeaders.getSetCookie())response.headers.append('set-cookie',cookie);
+          return response;
+        }
         const actions=scope==='sightings'?{revisions:own.revisions}:{state:own.state,revisions:own.revisions};
         return Response.json(new URL(request.url).searchParams.get('view')==='actions'?actions:own,{headers:responseHeaders});
       }catch(error){return noticeFailure(error);}
@@ -65,11 +72,34 @@ export function noticeHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=noti
         const responseHeaders=headers(),account=await active(request,responseHeaders);
         limit('publish',account.id);
         if(!isNoticeId(id))throw new CaseAccessError();
-        const value=await json(request);
-        if(!isRecord(value)||Object.keys(value).some(key=>!['revisions',...(close?[]:['input'])].includes(key)))throw new NoticeValidationError({form:'La solicitud contiene campos no admitidos.'});
-        const expected=parseRevisions(value.revisions);
-        if(close)await store.close(account.id,id,expected);
-        else await store.replace(account.id,id,expected,parseLoss(value.input));
+        // Rechazar autoría/tipo antes de recibir o tratar archivos; se revalidan
+        // dentro de replace, junto con ambas revisiones y la cuenta activa.
+        if(!close)await store.readOwn(account.id,id);
+        const parseEdit=(value:unknown)=>{
+          if(!isRecord(value)||Object.keys(value).some(key=>!['revisions',...(close?[]:['input','photoAction'])].includes(key)))throw new NoticeValidationError({form:'La solicitud contiene campos no admitidos.'});
+          const expected=parseRevisions(value.revisions);
+          if(close)return {expected};
+          const action=value.photoAction===undefined?'keep':value.photoAction;
+          if(!['keep','replace','remove'].includes(action as string))throw new NoticeValidationError({photo:'Selecciona conservar, sustituir o retirar la fotografía.'});
+          return {expected,input:parseLoss(value.input),action};
+        };
+        if(!close&&request.headers.get('content-type')?.toLowerCase().startsWith('multipart/form-data')){
+          await withPhotoProcessing(async process=>{
+            const {input:edit,photo}=await photoSubmission(request,parseEdit);
+            if((edit.action==='replace')!==!!photo)throw new NoticeValidationError({photo:'La fotografía debe acompañar únicamente a la opción de sustituir.'});
+            const treated=photo?await process(photo):null;
+            assertPhotoActive(request.signal);
+            if(treated)await replacePhoto(pool,account.id,id,edit.expected,edit.input!,treated,onlyKind,scope==='sightings'?'sighting':'case',request.signal);
+            else await store.replace(account.id,id,edit.expected,edit.input!,edit.action==='remove'?null:undefined,request.signal);
+          },request.signal);
+        }else{
+          const edit=parseEdit(await json(request));
+          if(close)await store.close(account.id,id,edit.expected);
+          else{
+            if(edit.action==='replace')throw new NoticeValidationError({photo:'Selecciona la nueva fotografía antes de guardar.'});
+            await store.replace(account.id,id,edit.expected,edit.input!,edit.action==='remove'?null:undefined,request.signal);
+          }
+        }
         return Response.json({id},{headers:responseHeaders});
       }catch(error){return noticeFailure(error);}
     },
@@ -84,9 +114,9 @@ export function noticeHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=noti
             // Frontera de guardado: no iniciar escrituras tras una cancelación.
             // Una vez iniciada esa fase se conserva la política de COMMIT incierto.
             assertPhotoActive(request.signal);
-            return treated?publishPhoto(pool,account.id,input,treated):create(account.id,input);
+            return treated?publishPhoto(pool,account.id,input,treated,request.signal):create(account.id,input,request.signal);
           },request.signal)
-          :await create(account.id,parse(await json(request)));
+          :await create(account.id,parse(await json(request)),request.signal);
         return Response.json({id},{status:201,headers:responseHeaders});
       } catch(error) {return noticeFailure(error);}
     },

@@ -15,7 +15,8 @@ ubicaciones públicas aproximadas, manteniendo la posición precisa en privado.
 No incluye mensajes ni sugerencias automáticas.
 El autor puede editar especie, descripción, momento y ubicación de sus casos y
 avistamientos desde la ficha. Solo los casos se pueden cerrar, con confirmación.
-La fotografía actual se conserva; en avistamientos también se conserva el vínculo.
+La fotografía se conserva por defecto; se puede añadir, sustituir o retirar al
+guardar la edición. En avistamientos se conserva el vínculo.
 Un caso cerrado visible mantiene su ficha y fotografía, y sale de las búsquedas activas.
 
 El hallazgo informa de un animal encontrado o recogido cuyo responsable se desconoce;
@@ -41,7 +42,7 @@ consulta y las imágenes usan `/api/cases`; los contratos de casos existentes y
 aportaciones visibles, incluso tras el cierre, por publicación descendente e
 identificador, con 25 resultados por página. La edición propia usa
 `/avistamientos/{id}/editar`, GET `/api/sightings/{id}/own` y PATCH
-`/api/sightings/{id}`; no permite cambiar fotografía, vínculo ni visibilidad.
+`/api/sightings/{id}`; permite corregir la fotografía y conserva vínculo y visibilidad.
 
 GET `/api/cases` admite `kind`, `species` e intervalo `from`/`to`, además de
 `page`, `longitude`, `latitude` y `radius`. Fechas locales con `zone` IANA
@@ -135,7 +136,7 @@ antes de publicar. Se aplica orientación y se genera una sola copia WebP de cal
 no se conservan. Evita contactos, personas o direcciones visibles en la propia imagen.
 
 La copia reside en el volumen privado y se sirve mediante una ruta que comprueba
-la visibilidad del aviso. No hay galería ni edición posterior de fotografías.
+la visibilidad del aviso. No hay galería; el autor puede cambiar la fotografía al editar.
 Una subida ocupa la reserva del proceso desde la recepción: otra recibe 503 con
 espera indicada; no se encola. El tratamiento usa un hijo con límite de 10 segundos.
 Si la solicitud se cancela antes de guardar, se detienen recepción y tratamiento;
