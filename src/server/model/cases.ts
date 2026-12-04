@@ -8,6 +8,7 @@ import { normalizeEvent, type EventInput } from './time.ts';
 import { validateSearchFilters,type PublicSearchFilters } from './search.ts';
 import type { PublicCase, PublicZone, CaseKind } from '../../shared/cases.ts';
 import { assertPhotoActive } from '../photos/processor.ts';
+import { lockSuggestionWrites, reevaluateSuggestions } from './suggestions.ts';
 
 import type { Position } from '../../shared/cases.ts';
 export type { Position } from '../../shared/cases.ts';
@@ -82,6 +83,7 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind, editableSub
       const data=validate(input);
       if (input.kind!=='sighting' || onlyKind) throw new Error('Tipo de aviso inválido.');
       return db.transaction(async tx=>{
+        await lockSuggestionWrites(tx);
         await active(tx,actorId);
         if(input.caseId){
           // Cierre, edición y ocultación escriben esta misma fila. Leer el estado
@@ -96,14 +98,16 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind, editableSub
         await tx.insert(sightings).values({noticeId:id,caseId:input.caseId??null});
         await tx.insert(privateLocations).values({noticeId:id,position:point(input.position)});
         if(photo)await tx.insert(photos).values({noticeId:id,...photo,format:'webp'});
+        await reevaluateSuggestions(tx,id);
         return id;
-      });
+      },{isolationLevel:'read committed'});
     },
     async create(actorId: string, input: CaseInput, photo?:PhotoReference,signal?:AbortSignal) {
       assertPhotoActive(signal);
       const data = validate(input);
       if (!['loss','finding'].includes(input.kind) || (onlyKind && input.kind!==onlyKind)) throw new Error('Tipo de caso inválido.');
       return db.transaction(async tx => {
+        await lockSuggestionWrites(tx);
         await active(tx, actorId);
         const cell = await projected(tx, input.position), id = randomUUID();
         assertPhotoActive(signal);
@@ -111,14 +115,16 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind, editableSub
         await tx.insert(cases).values({ noticeId: id, kind:input.kind });
         await tx.insert(privateLocations).values({ noticeId: id, position: point(input.position) });
         if(photo)await tx.insert(photos).values({noticeId:id,...photo,format:'webp'});
+        await reevaluateSuggestions(tx,id);
         return id; // La promesa de transacción resuelve después de COMMIT.
-      });
+      },{isolationLevel:'read committed'});
     },
     // Campos y fotografía comparten autorización, bloqueo, revisiones y COMMIT.
     async replace(actorId: string, id: string, expected: Revisions, input: LossInput, photo:PhotoChange=undefined,signal?:AbortSignal) {
       assertPhotoActive(signal);
       const data = validate(input);
       return db.transaction(async tx => {
+        await lockSuggestionWrites(tx);
         await active(tx, actorId);
         const [before] = await tx.select().from(notices).where(eq(notices.id, id)).for('update');
         const [caseRow] = editableSubtype==='case'?await tx.select().from(cases).where(eq(cases.noticeId,id)):[];
@@ -145,8 +151,9 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind, editableSub
           privateRevision: location.revision + 1, privateUpdatedAt: sql`clock_timestamp()` }).where(eq(privateLocations.noticeId, id));
         if (publicChanged) await tx.update(notices).set({ ...data, ...cell,
           publicRevision: before.publicRevision + 1, publicUpdatedAt: sql`clock_timestamp()` }).where(eq(notices.id, id));
+        if (publicChanged) await reevaluateSuggestions(tx,id);
         return { publicRevision: before.publicRevision + Number(publicChanged), privateRevision: location.revision + Number(privateChanged) };
-      });
+      },{isolationLevel:'read committed'});
     },
     async readOwn(actorId: string, id: string) {
       return db.transaction(async tx => {
@@ -163,8 +170,10 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind, editableSub
           position:{longitude:location.longitude,latitude:location.latitude},revisions:{publicRevision:notice.publicRevision,privateRevision:location.privateRevision}};
       });
     },
-    async close(actorId: string, id: string, expected: Revisions) {
+    async close(actorId: string, id: string, expected: Revisions,signal?:AbortSignal) {
+      assertPhotoActive(signal);
       return db.transaction(async tx => {
+        await lockSuggestionWrites(tx);
         await active(tx, actorId);
         const [notice] = await tx.select().from(notices).where(eq(notices.id,id)).for('update');
         const [animalCase] = await tx.select().from(cases).where(eq(cases.noticeId,id));
@@ -173,9 +182,11 @@ export function caseStore(pool: Pool|PoolClient, onlyKind?:CaseKind, editableSub
         if (animalCase.state==='closed') return;
         const [location] = await tx.select().from(privateLocations).where(eq(privateLocations.noticeId,id));
         if (notice.publicRevision!==expected.publicRevision || location.privateRevision!==expected.privateRevision) throw new CaseConflictError();
+        assertPhotoActive(signal);
         await tx.update(cases).set({state:'closed',closedAt:sql`clock_timestamp()`}).where(eq(cases.noticeId,id));
         await tx.update(notices).set({publicRevision:notice.publicRevision+1,publicUpdatedAt:sql`clock_timestamp()`}).where(eq(notices.id,id));
-      });
+        await reevaluateSuggestions(tx,id);
+      },{isolationLevel:'read committed'});
     },
     async readPublic(id: string) {
       const result = await db.execute<PublicCase>(sql`SELECT ${publicFields} ${onlyKind?sql``:linkedField} FROM notice n LEFT JOIN animal_case c ON c.notice_id=n.id

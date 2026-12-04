@@ -7,6 +7,15 @@ import { waitForSql } from './lib/sql-readiness.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const modes = {
+  "--suggestions": {
+    "label": "motor transaccional RAS-007",
+    "prefix": "rastro-ras002-test-",
+    "compose": "compose.model-test.yaml",
+    "test": "tests/suggestions.integration.test.ts",
+    "app": false,
+    "persist": true,
+    "inContainer": false
+  },
   "model": {
     "label": "modelo",
     "prefix": "rastro-ras002-test-",

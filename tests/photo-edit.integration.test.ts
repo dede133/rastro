@@ -29,7 +29,7 @@ function barrier(){
   return {ready:entered.promise,release:()=>released.resolve(),wait:async()=>{entered.resolve();await released.promise;}};
 }
 // Barreras sobre conexiones/consultas reales, sin carreras contra temporizadores.
-function waitingPool(point:'connection'|'advisory'|'row',gate:ReturnType<typeof barrier>){
+function waitingPool(point:'connection'|'advisory'|'suggestions'|'row',gate:ReturnType<typeof barrier>){
   const observed={pid:0,writes:0};let paused=false;
   const wrapped=new Proxy(pool,{get(target,key){
     if(key==='connect')return async()=>{
@@ -40,7 +40,7 @@ function waitingPool(point:'connection'|'advisory'|'row',gate:ReturnType<typeof 
           const text=typeof query==='string'?query:(query as {text?:string}).text??'';
           if(/^\s*(insert|update|delete)\b/i.test(text))observed.writes++;
           const result=await Reflect.apply(c.query,c,[query,...args]);
-          if(!paused&&((point==='advisory'&&text.includes('pg_try_advisory_lock_shared'))||(point==='row'&&/for update/i.test(text)))){paused=true;await gate.wait();}
+          if(!paused&&((point==='advisory'&&text.includes('pg_try_advisory_lock_shared'))||(point==='suggestions'&&text.includes('pg_advisory_xact_lock'))||(point==='row'&&/for update/i.test(text)))){paused=true;await gate.wait();}
           return result;
         };
         const value=Reflect.get(c,prop);return typeof value==='function'?value.bind(c):value;
@@ -201,14 +201,24 @@ test('CU04: edición de fotografía, integridad SQL/archivos y permisos',async t
         if(pid)assert.equal((await pool.query("SELECT count(*)::int n FROM pg_stat_activity WHERE pid=$1 AND state='idle in transaction'",[pid])).rows[0].n,0);
         assert.equal(pool.waitingCount,0);assert.equal(pool.idleCount,pool.totalCount);
       };
-      for(const point of ['connection','advisory'] as const){
+      for(const point of ['connection','advisory','suggestions'] as const){
         const gate=barrier(),controller=new AbortController(),waiting=waitingPool(point,gate);
         const running=withPhotoProcessing(async process=>replacePhoto(waiting.pool,owner.id,id,(await cases.readOwn(owner.id,id)).revisions,changed,await process(input),undefined,'case',controller.signal),controller.signal);
         try{
-          await gate.ready;await intact();controller.abort();
+          await gate.ready;
+          if(point==='suggestions'){
+            // El archivo propio ya está sincronizado antes de abrir la
+            // transacción. Aún no tiene referencia SQL y se retirará al cancelar.
+            assert.deepEqual(await snapshot(id),before);
+            assert.deepEqual(await readFile(path.join(folder,before.p.storage_key+'.webp')),previous);
+            const added=(await files()).filter(file=>!original.includes(file));assert.equal(added.length,1);
+            assert.deepEqual(await readFile(path.join(folder,added[0])),treated.data);
+            assert.equal((await pool.query('SELECT 1 FROM notice_photo WHERE storage_key=$1',[added[0].replace(/\.webp$/,'')])).rowCount,0);
+          }else await intact();
+          controller.abort();
           await assert.rejects(withPhotoProcessing(async()=>true),PhotoError);
-        }finally{gate.release();}
-        await assert.rejects(running,(e:unknown)=>e instanceof DOMException&&e.name==='AbortError');assert.equal(waiting.observed.writes,0);await intact();await available(waiting.observed.pid);
+        }finally{controller.abort();gate.release();await assert.rejects(running,(e:unknown)=>e instanceof DOMException&&e.name==='AbortError');}
+        assert.equal(waiting.observed.writes,0);await intact();await available(waiting.observed.pid);
       }
       // Interceptar sync real y propagar los exports nativos usados por files.ts.
       // No se añade ningún hook de pruebas al código de producción.

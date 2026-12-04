@@ -9,6 +9,7 @@
   },
   "packageManager": "npm@11.20.0",
   "scripts": {
+    "test:suggestions": "node scripts/test-model.mjs --suggestions",
     "dev": "node scripts/server.mjs --dev --port 3000",
     "build": "next build",
     "start": "node scripts/server.mjs --hostname 127.0.0.1 --port 3000",

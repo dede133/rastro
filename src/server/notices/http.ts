@@ -94,7 +94,7 @@ export function noticeHttp(pool:Pool,auth:RastroAuth|(()=>RastroAuth),limit=noti
           },request.signal);
         }else{
           const edit=parseEdit(await json(request));
-          if(close)await store.close(account.id,id,edit.expected);
+          if(close)await store.close(account.id,id,edit.expected,request.signal);
           else{
             if(edit.action==='replace')throw new NoticeValidationError({photo:'Selecciona la nueva fotografía antes de guardar.'});
             await store.replace(account.id,id,edit.expected,edit.input!,edit.action==='remove'?null:undefined,request.signal);

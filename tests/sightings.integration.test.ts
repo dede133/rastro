@@ -61,7 +61,8 @@ test('RAS-005-AVISTAMIENTOS: RF06/RF03/RF08, CU02 (referencia local CU05), RNF01
       assert.equal((await request('/api/losses/'+independent)).status,404);
       assert(!(await (await request('/api/losses')).json()).items.some((item:{id:string})=>item.id===independent));
       assert.equal((await request('/api/cases/'+independent+'/own','GET',undefined,owner.cookie)).status,404);
-      assert.equal((await request('/api/cases/'+independent,'PATCH',{input:draft,revisions:{publicRevision:1,privateRevision:1}},owner.cookie)).status,400);
+      // CU04-foto comprueba autoría/subtipo antes de recibir o validar el cuerpo.
+      assert.equal((await request('/api/cases/'+independent,'PATCH',{input:draft,revisions:{publicRevision:1,privateRevision:1}},owner.cookie)).status,404);
       assert.equal((await request('/api/cases/'+independent+'/close','POST',{revisions:{publicRevision:1,privateRevision:1}},owner.cookie)).status,404);
     });
     await t.test('permisos, origen, campos inválidos y contratos heredados; ningún guardado parcial',async()=>{
