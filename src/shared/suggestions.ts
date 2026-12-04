@@ -1,0 +1,11 @@
+import type { CaseKind,NoticeKind } from './cases.ts';
+import type { EventInput } from '../server/model/time.ts';
+export type SuggestionContext={id:string;kind:CaseKind;species:string;state:'active'|'closed';visible:boolean};
+export type SuggestionItem={id:string;status:'current'|'invalid'|'unavailable'|'changed';messages:string[];
+  distanceMetres?:number;related?:{id:string;kind:NoticeKind;species:string;description:string;event:EventInput;
+    state:'active'|'closed'|null;photo:{width:number;height:number}|null}};
+export type SuggestionDetail={case:SuggestionContext;suggestion:SuggestionItem};
+export type SuggestionResults={case:SuggestionContext;items:SuggestionItem[];page:number;hasMore:boolean};
+export type NotificationItem=SuggestionDetail&{id:string;createdAt:string};
+export type NotificationResults={items:NotificationItem[];page:number;hasMore:boolean};
+export const suggestionStatus=(status:SuggestionItem['status'])=>status==='current'?'Sugerencia vigente':status==='unavailable'?'Relación no disponible':status==='changed'?'Datos modificados':'Relación invalidada';

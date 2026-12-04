@@ -91,3 +91,10 @@ input[type="file"] { width: 100%; min-width: 0; }
 
 .case-type.sighting { color: #364870; }
 .type-symbol.sighting { background: #364870; border-radius: 0; transform: rotate(45deg); }
+
+.suggestion-relation { min-width: 0; overflow-wrap: anywhere; }
+.suggestion-reasons { padding-left: 1.4rem; line-height: 1.65; }
+.suggestion-reasons li { border: 0; padding: 0; margin-bottom: .6rem; }
+.suggestion-relation .loss-photo { max-height: 280px; }
+.actions button[aria-pressed="false"] { background: transparent; color: #234734; }
+.pagination { align-items: center; font-variant-numeric: tabular-nums; }
